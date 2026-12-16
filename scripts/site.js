@@ -344,7 +344,7 @@
     $('privacy-choice').onclick = () => $('privacy').showModal();
     let enabled = false;
     try {
-      enabled = localStorage.getItem('asaya.analytics') === 'yes';
+      enabled = localStorage.getItem('asaya.analytics') === 'no';
     } catch {}
     const startAnalytics = () => {
       if (window.clarity) {
