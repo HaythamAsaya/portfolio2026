@@ -274,13 +274,13 @@
 .mq.nova em:not(.special) {
   text-shadow: none !important;
 }
-.mq.meteor .meteorWord {
+.mq.meteor .track span {
   color: transparent !important;
   -webkit-text-stroke: 0 !important;
   text-shadow: none !important;
   position: relative;
 }
-.mq.meteor .meteorWord:after {
+.mq.meteor .track span:after {
   content: '★';
   position: absolute;
   inset: 0;
@@ -383,7 +383,7 @@
 }
 [data-theme='light'] #star-sync.nova em:not(.special),
 [data-theme='light'] #star-sync.meteor em:not(.special),
-[data-theme='light'] #star-sync.meteor .meteorWord:after {
+[data-theme='light'] #star-sync.meteor .track span:after {
   color: #926000 !important;
 }
 [data-theme='light'] #star-sync.phantom em:not(.special) {
@@ -624,28 +624,22 @@
 @media (max-width: 600px) {
 }
 
-/* End-of-rush signal: slow, low-contrast pulses, no new HUD elements. */
-@keyframes ss-rush-ending {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.42;
-  }
+/* Leave every live target readable as the bonus winds down. */
+@keyframes ss-fade {
+  from { opacity: 1; }
+  to { opacity: .38; }
 }
-#star-sync.phantom-ending em,
+#star-sync.phantom-ending em {
+  animation: ss-fade 2.5s ease-out forwards;
+}
 #star-sync.meteor-ending em,
-#star-sync.meteor-ending .meteorWord:after {
-  animation: ss-rush-ending 0.8s ease-in-out infinite;
+#star-sync.meteor-ending .track span:after {
+  animation: ss-fade 2s ease-out forwards;
 }
-@media (prefers-reduced-motion: reduce) {
-  #star-sync.phantom-ending em,
-  #star-sync.meteor-ending em,
-  #star-sync.meteor-ending .meteorWord:after {
-    animation: none;
-    opacity: 0.62;
-  }
+@media (pointer: coarse) {
+  #game { touch-action: manipulation; user-select: none; }
+  #game #star-sync { padding-bottom: calc(24px + clamp(0px, 18dvh - 80px, 96px)); }
+  #game #star-sync.on { padding-bottom: calc(100px + clamp(0px, 18dvh - 80px, 96px)); }
 }
 
 #star-sync,
