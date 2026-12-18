@@ -629,11 +629,29 @@
   from { opacity: 1; }
   to { opacity: .38; }
 }
-#star-sync.phantom-ending em {
+/* Fade stars together, keeping the Phantom text fully opaque. */
+#star-sync .track { position: relative; }
+#star-sync .ss-ghosts {
+  display: none;
+  position: absolute;
+  inset: 0;
+  color: #e7d4ff;
+}
+[data-theme='light'] #star-sync .ss-ghosts { color: #7045a6; }
+#star-sync .ss-ghosts b {
+  position: absolute;
+  top: 0;
+  width: 1.75em;
+  margin-left: -.875em;
+  text-align: center;
+  font: inherit;
+}
+#star-sync.phantom-ending .ss-grouped em { visibility: hidden; }
+#star-sync.phantom-ending .ss-ghosts {
+  display: block !important;
   animation: ss-fade 2.5s ease-out forwards;
 }
-#star-sync.meteor-ending em,
-#star-sync.meteor-ending .track span:after {
+#star-sync.meteor-ending .track {
   animation: ss-fade 2s ease-out forwards;
 }
 @media (pointer: coarse) {
