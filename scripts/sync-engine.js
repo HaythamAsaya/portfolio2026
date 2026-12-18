@@ -266,7 +266,7 @@
       if (action === 'back') {
         state = history.pop() || { page: 'home' };
         if (state.page === 'group') interest = state.id;
-        if (state.page === 'cap' || state.page === 'case') interest = state.interest ?? interest;
+        if (Number.isInteger(state.interest)) interest = state.interest;
         remember();
         return;
       }
@@ -295,6 +295,9 @@
           kind,
           step: arg ? 1 : 0,
           subject: arg?.subject || '',
+          source: ['case', 'build', 'result'].includes(state.page)
+            ? 'case:' + state.id
+            : state.page === 'cap' ? 'cap:' + state.id : undefined,
           fields: {
             target: kind === 'hire' ? 'Hiring inquiry' : 'Project inquiry',
             goal: arg?.goal || arg || '',
@@ -382,7 +385,8 @@
       switch (page) {
         case 'home': {
           const choices = [];
-          if (resumable)
+          const canResume = resumable && (resumable.step || resumable.page === 'discover');
+          if (canResume)
             choices.push([
               resumable.kind === 'hire'
                 ? 'Continue hiring'
@@ -391,10 +395,10 @@
                   : 'Continue my project',
               'resume',
             ]);
-          if (returning && interest >= 0 && !resumable)
+          if (returning && interest >= 0 && !choices.length)
             choices.push(seen.length < ids.length ? ['Show me something new', 'fresh'] : related);
           choices.push(work, hire, plan, discover);
-          if (!resumable && (!returning || interest < 0)) choices.push(['Surprise me', 'surprise']);
+          if (!canResume && (!returning || interest < 0)) choices.push(['Surprise me', 'surprise']);
           choices.push(contact);
           return screen(
             returning
@@ -586,7 +590,20 @@
         }
       }
     }
+    // Launchers describe where the visitor came from, not a new conversation turn.
+    function entry(action, id) {
+      if (action === 'project' || action === 'hire') {
+        if (state.fields && (action === 'project' || state.kind === action)) return null;
+        if (resumable && (action === 'project' || resumable.kind === action)) return 'resume';
+      }
+      if (action === 'case' && state.id === id && ['case', 'build', 'result'].includes(state.page))
+        return null;
+      if (action === 'cap' && state.page === 'cap' && state.id === id) return null;
+      if (state.fields && state.source === action + ':' + id) return null;
+      return action;
+    }
     return {
+      entry,
       choose,
       voice,
       fields: () => state.fields,
@@ -595,7 +612,7 @@
         if (state.page === 'brief' && state.step === 4) reply.preview = state.fields;
         if (
           state.page === 'home' &&
-          resumable?.subject &&
+          resumable?.step && resumable.subject &&
           resumable.page === 'brief' &&
           resumable.step !== 4
         ) {
