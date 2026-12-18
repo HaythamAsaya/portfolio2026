@@ -614,6 +614,17 @@
     r.anim.playbackRate = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip ? -1 : 1);
     if (!ar || showing) r.anim.pause();
   }
+  let headroom = 0, canvasHeight = 0, previousBand = 0;
+  // Only the glow pass stays within a narrow band. Clear the previous frame's
+  // whole surface after a burst, a label, a resize or a full-screen flash.
+  function clearEffects(nextBand = 0) {
+    if (previousBand) {
+      ctx.clearRect(-1, aN - previousBand, F + 2, previousBand * 2);
+    } else {
+      ctx.clearRect(-1, -headroom - 1, F + 2, canvasHeight + 2);
+    }
+    previousBand = nextBand;
+  }
   const U = () => {
     if (!game.open || !B.clientWidth) return;
     const d = l.map(bP);
@@ -623,16 +634,24 @@
       first = l[0].row;
     B.style.setProperty('--ribbon-end', last.offsetTop + last.offsetHeight + 'px');
     B.style.setProperty('--ribbon-mid', (first.offsetTop + first.offsetHeight + last.offsetTop) / 2 + 'px');
-    aB = cvs.clientHeight;
-    dpr = Math.min(aG ? 1.5 : 2, window.devicePixelRatio || 1);
+    // Keep game coordinates and the original flash radius independent of canvas size.
+    aB = last.offsetTop + last.offsetHeight + 100;
+    B.style.setProperty('--headroom', instructions.getBoundingClientRect().height + 'px');
+    B.classList.add('full-fx');
+    const c = cvs.getBoundingClientRect();
+    headroom = B.getBoundingClientRect().top - c.top;
+    canvasHeight = c.height;
+    previousBand = 0;
+    // Bound high-DPI allocation independently of the DOM ribbons and HUD.
+    const budget = Math.sqrt(1600000 / Math.max(1, F * canvasHeight));
+    dpr = Math.min(aG ? 1.5 : 2, window.devicePixelRatio || 1, Math.max(1, budget));
     const width = Math.max(1, Math.round(F * dpr));
-    const height = Math.max(1, Math.round(aB * dpr));
+    const height = Math.max(1, Math.round(canvasHeight * dpr));
     if (cvs.width !== width) cvs.width = width;
     if (cvs.height !== height) cvs.height = height;
-    const c = cvs.getBoundingClientRect();
     sx = cvs.width / (c.width || F || 1);
-    sy = cvs.height / (c.height || aB || 1);
-    ctx.setTransform(sx, 0, 0, sy, 0, 0);
+    sy = cvs.height / (canvasHeight || 1);
+    ctx.setTransform(sx, 0, 0, sy, 0, headroom * sy);
     fs = parseFloat(getComputedStyle(B).fontSize) || 40;
     const a = l[0].row,
       b = l[1].row;
@@ -669,7 +688,7 @@
       r.half = f.width / 2;
       // Canvas and ribbons move together, including during a resize.
       r.origin = f.left - c.left;
-      r.y = f.top - c.top;
+      r.y = f.top - c.top - headroom;
       r.baseStars = [];
       r.allStars = [];
       for (const n of r.tr.children) {
@@ -689,7 +708,7 @@
   U();
   if ('ResizeObserver' in window) {
     const geometryKey = () =>
-      [B.clientWidth, ...l.flatMap((r) => [r.row.offsetHeight, r.tr.getBoundingClientRect().width])].join(
+      [B.clientWidth, l[0].row.offsetTop, instructions.offsetHeight, cvs.clientHeight, ...l.flatMap((r) => [r.row.offsetHeight, r.tr.getBoundingClientRect().width])].join(
         ':',
       );
     let aY = geometryKey();
@@ -701,6 +720,8 @@
       }
     });
     ro.observe(B);
+    ro.observe(cvs);
+    ro.observe(instructions);
     for (const r of l) ro.observe(r.tr);
   } else addEventListener('resize', U, { passive: true });
   if (document.fonts) {
@@ -1452,14 +1473,15 @@
     bS(G, H);
     const D = BP.best < M,
       O = glow > 0 && q > 0.6 && A >= 2;
-    if (!D && !O && !aF.length && !am.length && !av.length && Z <= 0 && f >= aL) {
+    const transient = aF.length || am.length || av.length || Z > 0 || f < aL;
+    if (!D && !O && !transient) {
       if (cq) {
-        ctx.clearRect(0, 0, F, aB);
+        clearEffects();
         cq = !1;
       }
       return;
     }
-    ctx.clearRect(0, 0, F, aB);
+    clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN)) + fs * 1.5 + 6);
     cq = !0;
     const n = bt > 0 || z > 0 ? gold() : ao > 0 ? PAL()[Math.floor(f / 150) % 4] : at();
     ctx.globalCompositeOperation = E;
@@ -1596,10 +1618,10 @@
       }
       const k = p < 0.18 ? 0.6 + (p / 0.18) * 0.55 : 1.15 - Math.min(0.15, (p - 0.18) * 0.4);
       ctx.globalAlpha = 1 - p * p;
-      ctx.setTransform(k * sx, 0, 0, k * sy, m.x * sx, (m.y - p * 34) * sy);
+      ctx.setTransform(k * sx, 0, 0, k * sy, m.x * sx, (m.y + headroom - p * 34) * sy);
       ctx.drawImage(m.sp.cv, -m.sp.w / 2, -m.sp.h / 2, m.sp.w, m.sp.h);
     }
-    ctx.setTransform(sx, 0, 0, sy, 0, 0);
+    ctx.setTransform(sx, 0, 0, sy, 0, headroom * sy);
     ctx.globalAlpha = 1;
   }
   function ch(t) {
@@ -1634,7 +1656,7 @@
       !av.length &&
       Z <= 0
     ) {
-      ctx.clearRect(0, 0, F, aB);
+      clearEffects();
       cq = !1;
       return;
     }
@@ -1661,7 +1683,7 @@
     vis = S = ba;
     aF.length = am.length = av.length = 0;
     pd.fill(0);
-    ctx.clearRect(0, 0, F, aB);
+    clearEffects();
     B.classList.remove('celebrating');
     aJ(0);
     bd(false);
