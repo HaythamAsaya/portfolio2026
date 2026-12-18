@@ -29,6 +29,7 @@
   }));
   const bot = window.__bot.create(projects, caps);
   const generated = new Map();
+  let unsaved = new WeakMap();
   // Pair each engine snapshot with the visible turn it opened.
   const turns = [];
   const note = guide.querySelector('.local-note');
@@ -42,7 +43,6 @@
     if (mine) el.className = 'mine';
     el.textContent = content;
     log.append(el);
-    while (log.children.length > 24) log.firstElementChild.remove();
     return el;
   }
   function render(restore = false) {
@@ -79,6 +79,7 @@
       if (['draft', 'open', 'contact'].includes(action)) b.className = 'go';
       options.append(b);
     }
+    if (unsaved.has(bot.fields())) return select('', 'edit');
     if (guide.open) {
       options.firstElementChild.focus({ preventScroll: true });
       scroll.scrollTop += answer.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 18;
@@ -114,7 +115,7 @@
   function select(label, action, arg) {
     switch (action) {
       case 'edit':
-        for (const [key, value] of Object.entries(bot.fields())) editor.elements[key].value = value;
+        for (const [key, value] of Object.entries(unsaved.get(bot.fields()) || bot.fields())) editor.elements[key].value = value;
         options.replaceChildren();
         editor.hidden = false;
         editor.elements.target.focus();
@@ -159,7 +160,11 @@
       render();
       return;
     }
-    if (turns.length === 24) turns.shift();
+    // Trim whole turns to match the engine's 24 Back steps.
+    if (turns.length === 24) {
+      turns.shift();
+      while (log.firstElementChild !== turns[0]) log.firstElementChild.remove();
+    }
     turns.push(log.lastElementChild);
     const sentence = bot.voice(label, action, arg);
     if (sentence) line(sentence, true);
@@ -176,9 +181,11 @@
       return;
     }
     fields.target = fields.target.trim() || bot.fields().target;
+    unsaved.delete(bot.fields());
     select('Save changes', 'save', fields);
   };
   $('cancel-edit').onclick = () => {
+    unsaved.delete(bot.fields());
     render(true);
   };
   function reset(event) {
@@ -189,6 +196,8 @@
         form.elements.consent.checked = false;
       }
     generated.clear();
+    unsaved = new WeakMap();
+    if ($('outcome').textContent === 'Your existing text was kept.') $('outcome').hidden = true;
     $('draft').hidden = true;
     log.replaceChildren();
     editor.reset();
@@ -200,11 +209,19 @@
     if (!guide.open) guide.showModal();
     if (!log.children.length) render();
     const cap = caps.findIndex((c) => c.id === capability);
-    if (project && projects[project]) select(projects[project].title, 'case', project);
-    else if (cap >= 0) select(caps[cap].title, 'cap', cap);
+    let request;
+    if (project && projects[project]) request = [projects[project].title, 'case', project];
+    else if (cap >= 0) request = [caps[cap].title, 'cap', cap];
     else if (experience === 'project' || experience === 'hire')
-      select(experience === 'hire' ? 'I’m hiring' : 'Plan a project', experience);
-    else if (editor.hidden) options.firstElementChild?.focus({ preventScroll: true });
+      request = [experience === 'hire' ? 'I’m hiring' : 'Plan a project', experience];
+    const action = request && bot.entry(request[1], request[2]);
+    if (!action) {
+      const focus = editor.hidden ? options.firstElementChild : editor.elements.target;
+      focus?.focus({ preventScroll: true });
+      return;
+    }
+    if (!editor.hidden) unsaved.set(bot.fields(), Object.fromEntries(new FormData(editor)));
+    select(request[0], action, request[2]);
   };
   document.querySelectorAll('[data-ask],[data-mode],[data-cap-ids]').forEach((button) => {
     button.onclick = () =>
