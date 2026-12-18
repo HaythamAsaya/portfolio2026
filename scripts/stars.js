@@ -115,7 +115,10 @@
       D();
     }
   }
+  let flipIn = 0;
   function aJ(p) {
+    flipIn = p === 3 ? 5 + Math.random() * 5 : 0;
+    B.classList.remove('ss-warning');
     reverseFlip = p === 6 ? !reverseFlip : false;
     M = p;
     ab = p === 4 ? 7 : p === 5 ? 10 : 0;
@@ -163,6 +166,15 @@
       if (ab <= 0) aJ(0);
     }
     if (M === 3) {
+      flipIn -= a;
+      if (flipIn <= 0) {
+        reverseFlip = !reverseFlip;
+        flipIn = 5 + Math.random() * 5;
+        B.classList.remove('ss-warning');
+        ag();
+      } else if (flipIn <= 1.5 && !B.classList.contains('ss-warning')) {
+        B.classList.add('ss-warning');
+      }
       bh += a;
       if (bh >= 1) {
         bh -= 1;
@@ -198,6 +210,7 @@
     ce = 0,
     S = ba,
     vis = ba,
+    medals = 0,
     taps = 0,
     attempts = 0,
     hits = 0,
@@ -218,9 +231,14 @@
     const bj = JSON.parse(localStorage.getItem(cA) || 'null');
     if (bj) {
       ac = Math.max(0, Math.min(999999, Math.floor(Number(bj.cycle) || 0)));
+      medals = bj.medals & 63;
       if (Number.isSafeInteger(bj.taps) && bj.taps > 0) taps = bj.taps;
-      if (Number.isSafeInteger(bj.attempts) && Number.isSafeInteger(bj.hits) &&
-          bj.attempts >= bj.hits && bj.hits >= 0) {
+      if (
+        Number.isSafeInteger(bj.attempts) &&
+        Number.isSafeInteger(bj.hits) &&
+        bj.attempts >= bj.hits &&
+        bj.hits >= 0
+      ) {
         attempts = bj.attempts;
         hits = bj.hits;
         mastery = Number(bj.mastery) || 0;
@@ -245,7 +263,10 @@
   function E() {
     if (cleared) return;
     try {
-      localStorage.setItem(cA, JSON.stringify({ cycle: ac, score: T, prog: ay, taps, attempts, hits, mastery }));
+      localStorage.setItem(
+        cA,
+        JSON.stringify({ cycle: ac, score: T, prog: ay, taps, attempts, hits, mastery, medals }),
+      );
     } catch (_) {}
   }
   addEventListener('pagehide', E);
@@ -297,34 +318,53 @@
     button.type = 'button';
     button.className = 'round';
     button.setAttribute('aria-label', label);
-    button.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + '<path d="M3 3L21 21"/></svg>';
+    button.innerHTML =
+      '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      icon +
+      '<path d="M3 3L21 21"/></svg>';
     controls.insertBefore(button, closeButton);
     let enabled = true;
-    try { enabled = localStorage.getItem(key) !== 'off'; } catch {}
+    try {
+      enabled = localStorage.getItem(key) !== 'off';
+    } catch {}
     function draw() {
       button.setAttribute('aria-pressed', String(enabled));
       button.title = (enabled ? 'Turn off ' : 'Turn on ') + label.toLowerCase();
       button.querySelector('path:last-child').style.display = enabled ? 'none' : '';
     }
     draw();
-    button.onclick = e => {
+    button.onclick = (e) => {
       enabled = !enabled;
       draw();
-      try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch {}
+      try {
+        localStorage.setItem(key, enabled ? 'on' : 'off');
+      } catch {}
       change(enabled, e);
       if (e.detail) B.focus({ preventScroll: true });
     };
     return () => enabled;
   }
-  const sound = toggle('starsync.sound', 'Sound',
+  const sound = toggle(
+    'starsync.sound',
+    'Sound',
     '<path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/>',
     (enabled, e) => {
-      if (enabled) { prepareAudio(); unlockAudio(e); }
+      if (enabled) {
+        prepareAudio();
+        unlockAudio(e);
+      }
       if (output) output.gain.value = enabled ? 1 : 0;
-    });
-  const haptics = aG && typeof navigator.vibrate === 'function' && toggle('starsync.haptics', 'Haptics',
-    '<rect x="7" y="4" width="10" height="16" rx="2"/><path d="M4 8v8M1 10v4M20 8v8M23 10v4"/>',
-    () => {});
+    },
+  );
+  const haptics =
+    aG &&
+    typeof navigator.vibrate === 'function' &&
+    toggle(
+      'starsync.haptics',
+      'Haptics',
+      '<rect x="7" y="4" width="10" height="16" rx="2"/><path d="M4 8v8M1 10v4M20 8v8M23 10v4"/>',
+      () => {},
+    );
   const aO = (a) => {
     if (haptics && haptics())
       try {
@@ -347,7 +387,8 @@
     } catch (_) {}
   }
   function unlockAudio(e) {
-    if (!sound() || !e.isTrusted || !bJ || bJ.state === 'running' || bJ.state === 'closed' || audioPending) return;
+    if (!sound() || !e.isTrusted || !bJ || bJ.state === 'running' || bJ.state === 'closed' || audioPending)
+      return;
     audioPending = true;
     try {
       bJ.resume()
@@ -392,6 +433,131 @@
       if (d) aW(a, 'sine', f * 2, t, 0.022, 0.3);
     } catch (_) {}
   }
+  const colors = ['#e89969', '#cbeaff', '#ffce63', '#9d8aff', '#73ebca', '#f590c6'];
+  const shapes = [
+    'M20 2L36 10V28L20 42L4 28V10Z',
+    'M20 1L39 20L20 41L1 20Z',
+    'M20 1L37 7L35 28L20 42L5 28L3 7Z',
+    'M12 2H28L38 13V27L20 42L2 27V13Z',
+    'M20 1L27 7L37 8L36 19L39 26L30 31L20 42L10 31L1 26L4 19L3 8L13 7Z',
+    'M20 1L28 10L39 6L34 29L20 42L6 29L1 6L12 10Z',
+  ];
+  const symbols = [
+    'M20 9L22 16L29 18L22 20L20 27L18 20L11 18L18 16Z',
+    'M20 10L29 24L20 20L11 24Z',
+    'M20 7L23 14L31 15L25 20L27 28L20 24L13 28L15 20L9 15L17 14Z',
+    'M20 7L23 15L31 10L26 18L31 24L23 22L20 29L17 22L9 24L14 18L9 10L17 15Z',
+    'M20 7L24 15L31 18L24 21L20 29L16 21L9 18L16 15Z',
+    'M9 13L16 18L20 9L24 18L31 13L28 24H12Z',
+  ];
+  function pin(i, id) {
+    const c = colors[i],
+      s = shapes[i];
+    return `<svg viewBox="0 0 40 44"><defs><linearGradient id="m${id}" x2=".45" y2="1"><stop stop-color="#fff"/><stop offset=".26" stop-color="${c}"/><stop offset=".55" stop-color="${c}" stop-opacity=".53"/><stop offset=".72" stop-color="${c}"/><stop offset="1" stop-color="#51391e"/></linearGradient></defs><path fill="#141317" d="${s}"/><path fill="url(#m${id})" d="${s}"/><path transform="translate(2.4 2.4) scale(.88)" fill="#12131a" d="${s}"/><path transform="translate(4 4) scale(.8)" stroke="${c}" stroke-width=".7" fill="${c}" fill-opacity=".12" d="${s}"/><path d="${symbols[i]}" fill="url(#m${id})"/><path d="M14 29l6 4 6-4" fill="none" stroke="${c}" stroke-width="1.3"/></svg>`;
+  }
+  const awards = [
+    ['Star Cadet', '1,000 taps'],
+    ['Star Pilot', '10,000 taps'],
+    ['Star Commander', '50,000 taps'],
+    ['Star Admiral', '100,000 taps'],
+    ['Stellar Master', '90% accuracy · 10,000+ attempts'],
+    ['Cosmic Legend', 'Ascension 100'],
+  ];
+  const instructions = game.querySelector('p');
+  const hint = 'Tap or press Space when two stars line up.';
+  B.setAttribute('aria-label', hint);
+  const reveal = document.createElement('div');
+  reveal.className = 'ss-award';
+  reveal.setAttribute('role', 'status');
+  reveal.hidden = true;
+  game.append(reveal);
+  let showing = false,
+    finishTimer,
+    flight;
+  const pending = [];
+  function displayPins() {
+    instructions.classList.toggle('ss-pins', !!medals);
+    if (!medals) {
+      instructions.textContent = hint;
+      return;
+    }
+    instructions.innerHTML = awards
+      .map(([name, goal], i) =>
+        medals & (1 << i)
+          ? `<span role="img" aria-label="${name}, ${goal}" title="${name} · ${goal}" data-pin="${i}">${pin(i, 'pin' + i)}</span>`
+          : '',
+      )
+      .join('');
+  }
+  function earn(initial = false) {
+    const before = medals;
+    let added = 0;
+    function grant(i) {
+      if (medals & (1 << i)) return;
+      medals |= 1 << i;
+      if (!initial) pending.push(i);
+      added++;
+    }
+    if (taps >= 1000) grant(0);
+    if (taps >= 10000) grant(1);
+    if (taps >= 50000) grant(2);
+    if (taps >= 100000) grant(3);
+    if (attempts >= 10000 && hits * 10 >= attempts * 9) grant(4);
+    if (ac >= 99) grant(5);
+    if (initial || added) {
+      if (!showing) displayPins();
+      if (medals !== before) E();
+    }
+    if (pending.length && !celebration && !showing) announce();
+  }
+  function announce() {
+    const i = pending.shift(),
+      [name, goal] = awards[i];
+    showing = true;
+    for (const r of l) r.anim?.pause();
+    const slot = instructions.querySelector('[data-pin="' + i + '"]');
+    slot.style.visibility = 'hidden';
+    reveal.innerHTML =
+      pin(i, 'award') + '<strong>' + name + '</strong><small>' + goal + ' · Badge unlocked</small>';
+    reveal.hidden = false;
+    B.classList.add('awarding');
+    const icon = reveal.firstElementChild;
+    const from = icon.getBoundingClientRect(),
+      to = slot.getBoundingClientRect();
+    const dx = to.left + to.width / 2 - from.left - from.width / 2;
+    const dy = to.top + to.height / 2 - from.top - from.height / 2;
+    if (!RM)
+      flight = icon.animate(
+        [
+          { opacity: 0, transform: 'scale(.65)' },
+          { opacity: 1, transform: 'none', offset: 0.17 },
+          { opacity: 1, transform: 'none', offset: 0.72 },
+          {
+            opacity: 1,
+            transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + to.width / from.width + ')',
+          },
+        ],
+        { duration: 1950, easing: 'ease-in-out', fill: 'forwards' },
+      );
+    finishTimer = setTimeout(() => finishAward(false), 1950);
+  }
+  function finishAward(cancel) {
+    if (cancel) pending.length = 0;
+    if (!showing) return;
+    clearTimeout(finishTimer);
+    flight?.cancel();
+    reveal.hidden = true;
+    reveal.replaceChildren();
+    B.classList.remove('awarding');
+    showing = false;
+    displayPins();
+    if (pending.length) return announce();
+    if (ar && game.open) for (const r of l) r.anim?.play();
+    cu();
+  }
+  game.addEventListener('close', () => finishAward(true));
+  earn(true);
+
   const l = [0, 1].map((k) => {
     const b = document.createElement('div');
     b.className = 'row r' + k;
@@ -446,7 +612,7 @@
     );
     r.anim.currentTime = (p + (reverseFlip ? 10000 : 0)) * r.dur;
     r.anim.playbackRate = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip ? -1 : 1);
-    if (!ar) r.anim.pause();
+    if (!ar || showing) r.anim.pause();
   }
   const U = () => {
     if (!game.open || !B.clientWidth) return;
@@ -536,8 +702,7 @@
     });
     ro.observe(B);
     for (const r of l) ro.observe(r.tr);
-  }
-  else addEventListener('resize', U, { passive: true });
+  } else addEventListener('resize', U, { passive: true });
   if (document.fonts) {
     if (document.fonts.status !== 'loaded') document.fonts.ready.then(U);
     document.fonts.addEventListener?.('loadingdone', U);
@@ -552,7 +717,7 @@
   new IntersectionObserver(
     (a) => {
       ar = a[0].isIntersecting;
-      for (const r of l) if (r.anim) ar ? r.anim.play() : r.anim.pause();
+      for (const r of l) if (r.anim) ar && !showing ? r.anim.play() : r.anim.pause();
       cu();
     },
     { rootMargin: '120px' },
@@ -568,7 +733,8 @@
   }
   function used(i, j) {
     if (!claimed.length) return false;
-    const top = slot(l[0], i), bottom = slot(l[1], j);
+    const top = slot(l[0], i),
+      bottom = slot(l[1], j);
     for (const pair of claimed) if (pair.top === top && pair.bottom === bottom) return true;
     return false;
   }
@@ -579,9 +745,9 @@
   function releasePairs(radius) {
     for (let k = claimed.length - 1; k >= 0; k--) {
       const pair = claimed[k];
-      const x = position(l[0], pair.top), y = position(l[1], pair.bottom);
-      if (x >= F || y >= F || Math.abs(x - y) > Math.max(radius, pair.radius))
-        claimed.splice(k, 1);
+      const x = position(l[0], pair.top),
+        y = position(l[1], pair.bottom);
+      if (x >= F || y >= F || Math.abs(x - y) > Math.max(radius, pair.radius)) claimed.splice(k, 1);
     }
   }
   function bS(f, g) {
@@ -695,17 +861,21 @@
   hud.append(accuracy);
   const percent = accuracy.firstElementChild;
   function showAccuracy(earned = false) {
-    const value = attempts ? 100 * hits / attempts : 0;
+    const value = attempts ? (100 * hits) / attempts : 0;
     percent.textContent = attempts ? value.toFixed(1) + '%' : '—';
     if (!earned || attempts < 10) return;
-    const milestone = [100, 95, 90, 80, 70, 50].find(mark => value >= mark);
+    const milestone = [100, 95, 90, 80, 70, 50].find((mark) => value >= mark);
     if (!milestone || milestone <= mastery) return;
     mastery = milestone;
-    if (!RM) percent.animate([
-      { textShadow: 'none' },
-      { textShadow: '0 0 10px var(--a)', color: 'var(--a)' },
-      { textShadow: 'none' }
-    ], { duration: 950, easing: 'ease-out' });
+    if (!RM)
+      percent.animate(
+        [
+          { textShadow: 'none' },
+          { textShadow: '0 0 10px var(--a)', color: 'var(--a)' },
+          { textShadow: 'none' },
+        ],
+        { duration: 950, easing: 'ease-out' },
+      );
   }
   showAccuracy();
   function showTaps(animate) {
@@ -933,8 +1103,7 @@
     if (!b.length) {
       // A repeated tap on a still-aligned pair is neutral, never a second score.
       for (const pair of claimed) {
-        if (Math.abs(position(l[0], pair.top) - position(l[1], pair.bottom)) <= a)
-          return 'repeat';
+        if (Math.abs(position(l[0], pair.top) - position(l[1], pair.bottom)) <= a) return 'repeat';
       }
       bS(l[0].x, l[1].x);
       return BP.best <= a * 1.25 ? 'close' : 'miss';
@@ -981,10 +1150,21 @@
     // Count physical inputs before scoring, including misses and cooldowns.
     cleared = false;
     taps++;
-    if (taps % 100 === 0) av.push({ sp: G(compact.format(taps) + " TAPS ★", gold(), 15), x: F / 2, y: aN - 20, t: -0.25, dur: 1 });
+    if (taps % 100 === 0 && ![1000, 10000, 50000, 100000].includes(taps))
+      av.push({
+        sp: G(compact.format(taps) + ' TAPS ★', gold(), 15),
+        x: F / 2,
+        y: aN - 20,
+        t: -0.25,
+        dur: 1,
+      });
     showTaps(true);
     queueSave();
     if (!on) return bW();
+    if (showing) {
+      earn();
+      return;
+    }
     const result = bU();
     // Count each judged input once, including protected misses and multi-star hits.
     if (result !== 'cool' && result !== 'repeat') {
@@ -993,11 +1173,16 @@
       showAccuracy(result === 'hit');
     }
     if (result === 'miss' || result === 'close') cJ(x, y, result === 'close');
+    if (medals !== 63 || pending.length) earn();
   }
   // On touchscreens the unused space around the ribbons is playable too.
-  game.addEventListener('click', (e) => {
-    if (e.target === game && (aG || e.pointerType === 'touch')) e.stopImmediatePropagation();
-  }, true);
+  game.addEventListener(
+    'click',
+    (e) => {
+      if (e.target === game && (aG || e.pointerType === 'touch')) e.stopImmediatePropagation();
+    },
+    true,
+  );
   game.addEventListener(
     'pointerdown',
     (e) => {
@@ -1419,7 +1604,7 @@
   }
   function ch(t) {
     raf = 0;
-    if (!ar || document.hidden) return;
+    if (!ar || document.hidden || showing) return;
     const a = Math.min(Math.max(0, t - cp) / 1000, 0.05);
     cp = t;
     // Keep the low-FPS assist, but ignore transient stalls and small rate fluctuations.
@@ -1427,7 +1612,7 @@
       sampleTime += a;
       sampleFrames++;
       if (sampleTime >= 1.5) {
-        const scale = Math.min(1, 0.024 * sampleFrames / sampleTime);
+        const scale = Math.min(1, (0.024 * sampleFrames) / sampleTime);
         if (scale === 1 || Math.abs(scale - frameScale) >= 0.05) frameScale = scale;
         sampleTime = sampleFrames = 0;
       }
@@ -1457,6 +1642,9 @@
   }
   function resetProgress() {
     // Prevent queued saves or pagehide from restoring erased data.
+    finishAward(true);
+    medals = 0;
+    displayPins();
     claimed.length = 0;
     cleared = true;
     H.clear();
@@ -1483,7 +1671,7 @@
     cu();
   }
   addEventListener('starsync:reset', resetProgress);
-  addEventListener('storage', e => {
+  addEventListener('storage', (e) => {
     if (e.key === cA && e.newValue === null) resetProgress();
   });
   // Opening the game dialog counts as the start action.
