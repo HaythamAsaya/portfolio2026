@@ -53,7 +53,7 @@
     return c;
   };
   B.innerHTML =
-    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Score</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ribbon-hint" id="ribbon-hint" aria-live="polite">★ Match the stars</div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
+    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ribbon-hint" id="ribbon-hint" aria-live="polite">★ Match the stars</div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
   const cvs = B.querySelector('canvas.fx'),
     ctx = cvs.getContext('2d');
   const hud = B.querySelector('.hud'),
@@ -180,7 +180,6 @@
       if (bh >= 1) {
         bh -= 1;
         T = Math.max(0, T - Math.min(6, 1 + Math.floor(ac / 10)));
-        sc.textContent = T;
         queueSave();
       }
     }
@@ -212,8 +211,8 @@
     ce = 0,
     S = ba,
     vis = ba,
+    taps = 0,
     T = 0,
-    cz = !1,
     A = 0,
     on = !1,
     az = !1,
@@ -233,6 +232,7 @@
     const bj = JSON.parse(localStorage.getItem(cA) || 'null');
     if (bj) {
       ac = Math.max(0, Math.min(999999, Math.floor(Number(bj.cycle) || 0)));
+      if (Number.isSafeInteger(bj.taps) && bj.taps > 0) taps = bj.taps;
       T = Math.max(0, Math.floor(Number(bj.score) || 0));
       ay = Math.max(0, Math.min(99.99, Number(bj.prog) || 0));
     }
@@ -251,7 +251,7 @@
   const be = () => rank()[0];
   function E() {
     try {
-      localStorage.setItem(cA, JSON.stringify({ cycle: ac, score: T, prog: ay }));
+      localStorage.setItem(cA, JSON.stringify({ cycle: ac, score: T, prog: ay, taps }));
     } catch (_) {}
   }
   addEventListener('pagehide', E);
@@ -613,13 +613,17 @@
     }
     return r;
   }
-  function X(animate = true) {
-    sc.textContent = T;
+  const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+  function showTaps(animate) {
+    sc.textContent = taps < 10000 ? taps.toLocaleString('en-US') : compact.format(taps);
+    sc.setAttribute('aria-label', String(taps));
     if (animate && !RM)
       sc.animate([{ transform: 'scale(1.4)' }, { transform: 'scale(1)' }], {
         duration: 260,
         easing: 'cubic-bezier(.2,.8,.2,1)',
       });
+  }
+  function X() {
     bar.style.transform = `scaleX(${(ay / bB).toFixed(4)})`;
     meter.setAttribute('aria-valuenow', Math.floor(ay));
     level.textContent = ac + 1;
@@ -687,13 +691,6 @@
       bl(Math.max(0, A - 1), !1, !1);
     }
     if (T > bD) {
-      if (bD > 0 && !cz) {
-        cz = !0;
-        av.push({ sp: G('NEW BEST ★', at(), 15), x: ah(x), y: y - 30, t: -0.25, dur: 0.9 });
-      } else if (Math.floor(T / 100) > Math.floor(bD / 100)) {
-        const mark = Math.floor(T / 100) * 100;
-        av.push({ sp: G(mark + ' POINTS ★', gold(), 15), x: ah(x), y: y - 25, t: -0.3, dur: 1 });
-      }
       bD = T;
       queueSave();
     }
@@ -883,7 +880,13 @@
     an();
     cu();
   }
+  game.addEventListener('close', flushSave);
   function cl(x, y) {
+    // Count physical inputs before scoring, including misses and cooldowns.
+    taps++;
+    if (taps % 100 === 0) av.push({ sp: G(compact.format(taps) + " TAPS ★", gold(), 15), x: F / 2, y: aN - 20, t: -0.25, dur: 1 });
+    showTaps(true);
+    queueSave();
     if (!on) return bW();
     const result = bU();
     if (result === 'miss' || result === 'close') cJ(x, y, result === 'close');
@@ -1087,7 +1090,8 @@
     if (warmColors.length || warmText.length) warmNext();
   }
   const warmNext = () => (window.requestIdleCallback ? requestIdleCallback(cW) : setTimeout(cW, 48));
-  X(false);
+  showTaps(false);
+  X();
   D();
   warmNext();
   if (window.requestIdleCallback) requestIdleCallback(prepareAudio);
