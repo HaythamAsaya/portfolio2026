@@ -249,7 +249,9 @@
   const target = () => Math.min(300, Math.round(100 + 12 * Math.sqrt(ac)));
   const precision = () => 1 - Math.min(0.25, 0.05 * Math.log2(1 + ac));
   const be = () => rank()[0];
+  let cleared = false;
   function E() {
+    if (cleared) return;
     try {
       localStorage.setItem(cA, JSON.stringify({ cycle: ac, score: T, prog: ay, taps }));
     } catch (_) {}
@@ -289,27 +291,70 @@
   const at = () => (M ? modeColor(M) : PAL()[Math.floor(A / 3) % 4]);
   const cr = () => (V() ? '#d92648' : '#ff4f6d');
   const bX = () => (V() ? '#5f5f5c' : '#8a8a88');
+  // Preferences live outside the resettable progress record.
+  let output;
+  const closeButton = game.querySelector('.quit');
+  const controls = document.createElement('div');
+  controls.style.cssText = 'display:flex;gap:.3rem;margin-left:auto';
+  closeButton.before(controls);
+  controls.append(closeButton);
+  function toggle(key, label, icon, change) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'round';
+    button.setAttribute('aria-label', label);
+    button.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + '<path d="M3 3L21 21"/></svg>';
+    controls.insertBefore(button, closeButton);
+    let enabled = true;
+    try { enabled = localStorage.getItem(key) !== 'off'; } catch {}
+    function draw() {
+      button.setAttribute('aria-pressed', String(enabled));
+      button.title = (enabled ? 'Turn off ' : 'Turn on ') + label.toLowerCase();
+      button.querySelector('path:last-child').style.display = enabled ? 'none' : '';
+      button.style.color = enabled ? 'var(--fg)' : 'var(--m)';
+    }
+    draw();
+    button.onclick = e => {
+      enabled = !enabled;
+      draw();
+      try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch {}
+      change(enabled, e);
+      if (e.detail) B.focus({ preventScroll: true });
+    };
+    return () => enabled;
+  }
+  const sound = toggle('starsync.sound', 'Sound',
+    '<path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/>',
+    (enabled, e) => {
+      if (enabled) { prepareAudio(); unlockAudio(e); }
+      if (output) output.gain.value = enabled ? 1 : 0;
+    });
+  const haptics = aG && typeof navigator.vibrate === 'function' && toggle('starsync.haptics', 'Haptics',
+    '<rect x="7" y="4" width="10" height="16" rx="2"/><path d="M4 8v8M1 10v4M20 8v8M23 10v4"/>',
+    () => {});
   const aO = (a) => {
-    if (aG)
+    if (haptics && haptics())
       try {
         navigator.vibrate && navigator.vibrate(a);
       } catch (_) {}
   };
   function bO() {
-    return bJ?.state === 'running' ? bJ : null;
+    return sound() && bJ?.state === 'running' ? bJ : null;
   }
   // Prepare silently outside the input path; browsers may require a trusted gesture to resume.
   let audioPending = false;
   function prepareAudio() {
     try {
       const C = window.AudioContext || window.webkitAudioContext;
-      if (!C || bJ) return;
+      if (!sound() || !C || bJ) return;
       bJ = new C();
+      output = bJ.createGain();
+      output.connect(bJ.destination);
       aW(bJ, 'sine', bg[0], bJ.currentTime, 0.00001, 0.03);
     } catch (_) {}
   }
   function unlockAudio(e) {
-    if (!e.isTrusted || !bJ || bJ.state === 'running' || bJ.state === 'closed' || audioPending) return;
+    if (!sound() || !e.isTrusted || !bJ || bJ.state === 'running' || bJ.state === 'closed' || audioPending) return;
     audioPending = true;
     try {
       bJ.resume()
@@ -331,7 +376,7 @@
     n.gain.linearRampToValueAtTime(g, b + 0.015);
     n.gain.exponentialRampToValueAtTime(0.0008, b + c);
     o.connect(n);
-    n.connect(a.destination);
+    n.connect(output);
     o.start(b);
     o.stop(b + c + 0.02);
     return o;
@@ -810,6 +855,7 @@
   let saveQueued = false;
   function flushSave() {
     saveQueued = false;
+    if (cleared) return;
     E();
     try {
       localStorage.setItem(aR, bD);
@@ -883,6 +929,7 @@
   game.addEventListener('close', flushSave);
   function cl(x, y) {
     // Count physical inputs before scoring, including misses and cooldowns.
+    cleared = false;
     taps++;
     if (taps % 100 === 0) av.push({ sp: G(compact.format(taps) + " TAPS ★", gold(), 15), x: F / 2, y: aN - 20, t: -0.25, dur: 1 });
     showTaps(true);
@@ -1338,6 +1385,35 @@
     }
     raf = requestAnimationFrame(ch);
   }
+  function resetProgress() {
+    // Prevent queued saves or pagehide from restoring erased data.
+    cleared = true;
+    H.clear();
+    taps = T = bD = A = ac = ay = bs = J = bI = meteorCooldown = meteorTaps = tapProgress = 0;
+    z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
+    bv = reverseFlip = false;
+    bG = aw = 1;
+    O = 'core';
+    aI = 4;
+    u = 0;
+    aT = 20 + Math.floor(Math.random() * 12);
+    reverseAfter = 12 + Math.random() * 12;
+    vis = S = ba;
+    aF.length = am.length = av.length = 0;
+    pd.fill(0);
+    ctx.clearRect(0, 0, F, aB);
+    B.classList.remove('celebrating');
+    aJ(0);
+    bd(false);
+    restoreRank();
+    showTaps(false);
+    X();
+    cu();
+  }
+  addEventListener('starsync:reset', resetProgress);
+  addEventListener('storage', e => {
+    if (e.key === cA && e.newValue === null) resetProgress();
+  });
   // Opening the game dialog counts as the start action.
   bW();
   bz();
