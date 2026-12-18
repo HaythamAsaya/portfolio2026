@@ -771,3 +771,42 @@
 #star-sync .hud {
   width: min(32rem, 96%);
 }
+
+#game .ss-controls {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin-left: auto;
+}
+#game .ss-controls [aria-pressed] {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+}
+.ss-controls [aria-pressed="false"]:not(:hover) { color: var(--m); }
+#star-sync .ss-accuracy {
+  position: absolute;
+  top: calc(100% + 13px);
+  left: 0;
+  width: 100%;
+  text-align: center;
+  color: var(--m);
+  font-size: 10px;
+  letter-spacing: .18em;
+  font-weight: 500;
+  line-height: 1.3;
+}
+#star-sync .ss-accuracy strong {
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  font-variant-numeric: tabular-nums;
+}
+@media (pointer: fine) and (min-width: 601px) {
+  #game #star-sync { padding-top: clamp(24px, 6dvh, 68px); }
+  #game #star-sync.on { padding-bottom: clamp(120px, 19dvh, 190px); }
+}
+@media (pointer: coarse), (max-width: 600px) {
+  #game #star-sync.on { padding-bottom: max(106px, 20px + 18dvh); }
+}
