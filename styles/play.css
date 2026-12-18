@@ -30,11 +30,10 @@
 .mq + section {
   border-top: 0;
 }
-.mq:focus {
+#game:focus,
+#game #star-sync:focus {
   outline: none;
-}
-.mq:focus-visible {
-  box-shadow: inset 0 3px var(--a);
+  box-shadow: none;
 }
 .mq .row {
   overflow: visible;
