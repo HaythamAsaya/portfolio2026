@@ -11,6 +11,7 @@
     $8 = 'var(--a)';
   const B = document.getElementById('star-sync');
   if (!B) return;
+  const game = B.closest('dialog');
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const aG = matchMedia('(pointer:coarse)').matches;
   const W = [
@@ -125,12 +126,25 @@
     B.classList.toggle('nova', !!bt);
     B.classList.toggle('phantom', !!ao);
     B.classList.remove('phantom-ending');
+    if (!z && countdown) restoreRank();
     hud.classList.toggle('corrupted', p === 3);
     for (const r of l) {
       if (r.anim && r.anim.currentTime < r.dur * 2) r.anim.currentTime += r.dur * 10000;
     }
     ag();
     D();
+  }
+  // Reuse the rank slot for the last quarter of a power-up.
+  let countdown = '';
+  function ending(kind, seconds) {
+    const label = (kind === 'meteor' ? 'METEOR' : 'PHANTOM') + ' · ' + Math.ceil(seconds);
+    if (countdown === label) return;
+    B.classList.add(kind + '-ending');
+    aS.textContent = countdown = label;
+  }
+  function restoreRank() {
+    countdown = '';
+    aS.textContent = rank()[0];
   }
   function aU(a) {
     if (celebration > 0) {
@@ -158,7 +172,7 @@
     bu(a);
     if (ab > 0) {
       ab -= a;
-      if (ao && ab <= 2.4 && ab > 0) B.classList.add('phantom-ending');
+      if (ao && ab <= 2.5 && ab > 0) ending('phantom', ab);
       if (ab <= 0) aJ(0);
     }
     if (M === 3) {
@@ -167,12 +181,12 @@
         bh -= 1;
         T = Math.max(0, T - Math.min(6, 1 + Math.floor(ac / 10)));
         sc.textContent = T;
-        E();
+        queueSave();
       }
     }
     if (z > 0) {
       z -= a;
-      if (z <= 2.4 && z > 0) B.classList.add('meteor-ending');
+      if (z <= 2 && z > 0) ending('meteor', z);
       if (z <= 0) {
         z = 0;
         meteorCooldown = 25;
@@ -190,10 +204,8 @@
   function bd(a) {
     B.classList.toggle('meteor', a);
     B.classList.remove('meteor-ending');
-    for (const r of l) {
-      for (const b of r.tr.querySelectorAll('span')) b.classList.toggle('meteorWord', a);
-    }
-    U();
+    if (!a && countdown) restoreRank();
+    for (const r of l) r.stars = a ? r.allStars : r.baseStars;
     D();
   }
   let ay = 0,
@@ -368,11 +380,10 @@
     return !t || !r.dur ? 0 : (((t % r.dur) + r.dur) % r.dur) / r.dur;
   };
   function aC() {
-    const a = cvs.getBoundingClientRect();
+    // Sample the same linear timeline for drawing and hit detection.
     for (const r of l) {
-      const b = r.tr.getBoundingClientRect();
-      r.x = b.left - a.left;
-      r.y = b.top - a.top;
+      const phase = bP(r);
+      r.x = r.origin - r.half * (r.dir < 0 ? phase : 1 - phase);
     }
   }
   const ag = () => {
@@ -380,7 +391,6 @@
     for (const r of l) if (r.anim && r.anim.playbackRate !== a) r.anim.playbackRate = a;
   };
   function bw(r, p) {
-    if (r.anim) r.anim.cancel();
     r.dur = (r.half / ba) * 1000;
     const a = r.dir < 0 ? 0 : -r.half,
       b = r.dir < 0 ? -r.half : 0;
@@ -393,7 +403,9 @@
     if (!ar) r.anim.pause();
   }
   const U = () => {
+    if (!game.open || !B.clientWidth) return;
     const d = l.map(bP);
+    for (const r of l) r.anim?.cancel();
     F = B.clientWidth;
     const last = l[1].row,
       first = l[0].row;
@@ -441,12 +453,19 @@
       r.bottom = j ? p + m.actualBoundingBoxDescent - f.top : e.bottom - f.top;
       r.center = (r.top + r.bottom) / 2;
       r.half = f.width / 2;
-      r.stars = [];
-      for (const n of r.tr.children)
-        if (n.tagName === 'EM' || (z > 0 && n.tagName === 'SPAN')) {
-          const g = n.getBoundingClientRect();
-          r.stars.push(g.left - f.left + g.width / 2);
-        }
+      // A resize can land during the short miss shake. Exclude its translation.
+      const shift = getComputedStyle(r.row).transform;
+      r.origin = f.left - c.left - (shift === 'none' ? 0 : new DOMMatrixReadOnly(shift).m41);
+      r.y = f.top - c.top;
+      r.baseStars = [];
+      r.allStars = [];
+      for (const n of r.tr.children) {
+        const g = n.getBoundingClientRect();
+        const center = g.left - f.left + g.width / 2;
+        r.allStars.push(center);
+        if (n.tagName === 'EM') r.baseStars.push(center);
+      }
+      r.stars = z > 0 ? r.allStars : r.baseStars;
       bw(r, d[i]);
     });
   };
@@ -467,9 +486,9 @@
     ro.observe(B);
     for (const r of l) ro.observe(r.tr);
   }
-  addEventListener('resize', U, { passive: !0 });
+  else addEventListener('resize', U, { passive: true });
   if (document.fonts) {
-    document.fonts.ready.then(U);
+    if (document.fonts.status !== 'loaded') document.fonts.ready.then(U);
     document.fonts.addEventListener?.('loadingdone', U);
   }
   function cu() {
@@ -539,6 +558,7 @@
         e.push({ i, j, a, d, diff: f, x: (a + d) * 0.5, kind: aV(j) });
       }
     }
+    if (e.length < 2) return e;
     e.sort((a, b) => Number(!!b.kind) - Number(!!a.kind) || a.diff - b.diff);
     const k = new Set(),
       m = new Set(),
@@ -603,7 +623,7 @@
     bar.style.transform = `scaleX(${(ay / bB).toFixed(4)})`;
     meter.setAttribute('aria-valuenow', Math.floor(ay));
     level.textContent = ac + 1;
-    aS.textContent = rank()[0];
+    if (!countdown && aS.textContent !== rank()[0]) aS.textContent = rank()[0];
   }
   const cF = (b, a) => {
     if (RM) return;
@@ -660,24 +680,25 @@
             : `PERFECT +${T - e}`;
       ai(x, y, h, bt > 0 ? gold() : at(), !!a, !0);
       bl(A - 1, !1, A >= 5);
-      aO(A % 5 === 0 ? [12, 40, 18] : 12);
     } else {
       T += d;
       cE(bb);
       ai(x, y, '+' + (T - e), bt > 0 ? gold() : bX(), !1, !1);
       bl(Math.max(0, A - 1), !1, !1);
-      aO(8);
     }
     if (T > bD) {
       if (bD > 0 && !cz) {
         cz = !0;
         av.push({ sp: G('NEW BEST ★', at(), 15), x: ah(x), y: y - 30, t: -0.25, dur: 0.9 });
+      } else if (Math.floor(T / 100) > Math.floor(bD / 100)) {
+        const mark = Math.floor(T / 100) * 100;
+        av.push({ sp: G(mark + ' POINTS ★', gold(), 15), x: ah(x), y: y - 25, t: -0.3, dur: 1 });
       }
       bD = T;
       queueSave();
     }
   }
-  function cJ(x, y) {
+  function cJ(x, y, close) {
     if (ao > 0) {
       bI = performance.now() + 280;
       ai(x, y, 'PROTECTED', PAL()[Math.floor(Math.random() * 4)], !1, !1);
@@ -698,13 +719,13 @@
         s = 50 + Math.random() * 90;
       bZ(x, y, Math.cos(a) * s, Math.sin(a) * s, 0.4, 3 + Math.random() * 2, b, 0);
     }
-    av.push({ sp: G('off-beat', b, 16), x: ah(x), y, t: 0, dur: 0.7 });
+    av.push({ sp: G(close ? 'SO CLOSE!' : 'off-beat', b, 16), x: ah(x), y, t: 0, dur: 0.7 });
     cF(hud, 7);
     for (const r of l) cF(r.row, 6);
     bl(0, !0);
-    aO(35);
+    aO(22);
     X();
-    E();
+    queueSave();
   }
   function bo() {
     const a = bO();
@@ -758,7 +779,6 @@
     aK = F * 0.5;
     Z = 1;
     bo();
-    aO([20, 40, 20, 40, 60]);
     if (b) dispatchEvent(new Event('starsync'));
     const previous = rank()[0];
     ac++;
@@ -823,7 +843,10 @@
     const a = aE();
     aC();
     const b = Y(l[0].x, l[1].x, a);
-    if (!b.length) return 'miss';
+    if (!b.length) {
+      bS(l[0].x, l[1].x);
+      return BP.best <= a * 1.25 ? 'close' : 'miss';
+    }
     tapProgress = 0;
     if (b.some((p) => p.diff <= a * 0.38)) A++;
     const normal = z <= 0 && !ao;
@@ -862,12 +885,19 @@
   }
   function cl(x, y) {
     if (!on) return bW();
-    if (bU() === 'miss') cJ(x, y);
+    const result = bU();
+    if (result === 'miss' || result === 'close') cJ(x, y, result === 'close');
   }
-  B.addEventListener(
+  // On touchscreens the unused space around the ribbons is playable too.
+  game.addEventListener('click', (e) => {
+    if (e.target === game && (aG || e.pointerType === 'touch')) e.stopImmediatePropagation();
+  }, true);
+  game.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.target.closest && e.target.closest('.win')) return;
+      if (e.isPrimary === false || e.target.closest('button, a, .win')) return;
+      if (e.pointerType === 'mouse' && !B.contains(e.target)) return;
+      if (document.activeElement !== B) B.focus({ preventScroll: true });
       if (e.pointerType === 'mouse') {
         if (e.button === 0) cl(e.offsetX, e.offsetY);
         return;
@@ -877,26 +907,28 @@
         x: e.clientX,
         y: e.clientY,
         t: e.timeStamp,
-        ox: e.offsetX,
-        oy: e.offsetY,
+        ox: e.target === B ? e.offsetX : F / 2,
+        oy: e.target === B ? e.offsetY : aN,
         s: 0,
       };
     },
     { passive: !0 },
   );
-  B.addEventListener(
+  game.addEventListener(
     'pointerup',
     (e) => {
+      if (e.isPrimary === false) return;
       const d = bK;
       bK = null;
       if (!d || e.pointerType === 'mouse' || d.id !== e.pointerId || d.s === 1) return;
       if (Math.abs(e.clientX - d.x) > 12 || Math.abs(e.clientY - d.y) > 12 || e.timeStamp - d.t > 450)
         return;
       cl(d.ox, d.oy);
+      unlockAudio(e);
     },
     { passive: !0 },
   );
-  B.addEventListener(
+  game.addEventListener(
     'pointercancel',
     () => {
       bK = null;
@@ -904,10 +936,22 @@
     { passive: !0 },
   );
   B.addEventListener('contextmenu', (e) => e.preventDefault());
-  B.addEventListener('keydown', (e) => {
-    if (e.key === ' ' || e.key === 'Enter') {
-      e.preventDefault();
-      if (!e.repeat) cl(F * 0.5, aN);
+  // The dialog can temporarily own focus during lazy loading and on reopen.
+  function focusGame() {
+    if (game.open) {
+      B.focus({ preventScroll: true });
+      if (!l[0].anim) U();
+    } else bK = null;
+  }
+  new MutationObserver(focusGame).observe(game, { attributes: true, attributeFilter: ['open'] });
+  focusGame();
+  document.addEventListener('keydown', (e) => {
+    if (!game.open || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('button, a')) return;
+    if (e.code !== 'Space' && e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!e.repeat) {
+      cl(F * 0.5, aN);
+      unlockAudio(e);
     }
   });
   const N = 200,
@@ -977,11 +1021,12 @@
     );
   }
   const ae = new Map();
+  const measure = document.createElement('canvas').getContext('2d');
   function G(b, c, d, light = V()) {
     const a = b + '|' + c + '|' + d + '|' + light;
     let e = ae.get(a);
     if (e) return e;
-    const m = document.createElement($5).getContext('2d'),
+    const m = measure,
       f = `700 ${d}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
     m.font = f;
     const w = Math.ceil(m.measureText(b).width) + 20,
@@ -1054,27 +1099,19 @@
     },
     { passive: true },
   );
-  B.addEventListener(
-    'pointerup',
-    (e) => {
-      if (e.pointerType !== 'mouse') unlockAudio(e);
-    },
-    { passive: true },
-  );
-  B.addEventListener('keydown', (e) => {
-    if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) unlockAudio(e);
-  });
   function ai(x, y, f, b, d, e) {
     ad = b;
     aK = x;
-    Z = 1;
+    // Taper only decorative streaks and sparks. All bonus targets stay playable.
+    const intensity = z > 0 ? Math.min(1, 0.3 + z * 0.35) : 1;
+    Z = intensity;
     if (e) {
-      aF.push({ x, t: 0, dur: 0.55, c: b });
+      aF.push({ x, t: 0, dur: 0.55 * intensity, c: b });
       am.push({ x, y, t: 0, dur: 0.6, c: b, w: 3 }, { x, y, t: -0.09, dur: 0.7, c: b, w: 1.8 });
     } else am.push({ x, y, t: 0, dur: 0.5, c: b, w: 1.8 });
-    for (let i = 0, n = Math.round((e ? (d ? 30 : 16) : 6) * q); i < n; i++) {
+    for (let i = 0, n = Math.round((e ? (d ? 30 : 16) : 6) * q * intensity); i < n; i++) {
       const a = Math.random() * 6.283,
-        s = 70 + Math.random() * (e ? 240 : 120);
+        s = (70 + Math.random() * (e ? 240 : 120)) * intensity;
       bZ(
         x,
         y,
@@ -1110,6 +1147,8 @@
       E = L ? $6 : 'lighter',
       f = performance.now(),
       g = L ? 0.55 : 1;
+    const remaining = ao ? ab / 2.5 : z > 0 ? z / 2 : 1;
+    const glow = (aG ? 0.5 : 1) * Math.max(0, Math.min(1, remaining * 1.8 - 0.8));
     aC();
     const G = l[0].x,
       H = l[1].x,
@@ -1141,7 +1180,7 @@
       const e = fs * 0.85,
         S = Math.min(0.5, 0.14 + A * 0.02) * g,
         T = aj(n);
-      ctx.globalAlpha = S;
+      ctx.globalAlpha = S * glow;
       for (let k = 0; k < 2; k++) {
         const r = l[k],
           U = k ? H : G,
@@ -1154,7 +1193,7 @@
     }
     if (D) {
       const k = 1 - BP.best / M,
-        u = fs * (0.7 + k * 0.6),
+        u = fs * (0.7 + k * 0.6) * (aG ? 0.8 : 1),
         P = aj(n);
       ctx.globalAlpha = k * 0.75 * g;
       ctx.strokeStyle = n;
@@ -1165,7 +1204,7 @@
       ctx.lineTo(BP.d, l[1].y + l[1].top);
       ctx.stroke();
       ctx.lineCap = 'butt';
-      ctx.globalAlpha = k * g;
+      ctx.globalAlpha = k * g * glow;
       ctx.drawImage(P, BP.a - u, B - u, u * 2, u * 2);
       ctx.drawImage(P, BP.d - u, C - u, u * 2, u * 2);
       if (BP.best <= j) {
@@ -1188,7 +1227,8 @@
         ctx.moveTo(p.a, l[0].y + l[0].bottom);
         ctx.lineTo(p.d, l[1].y + l[1].top);
         ctx.stroke();
-        const v = fs * 0.85,
+        ctx.globalAlpha *= glow;
+        const v = fs * (aG ? 0.68 : 0.85),
           Q = aj(c);
         ctx.drawImage(Q, p.a - v, B - v, v * 2, v * 2);
         ctx.drawImage(Q, p.d - v, C - v, v * 2, v * 2);
@@ -1268,7 +1308,7 @@
   function ch(t) {
     raf = 0;
     if (!ar || document.hidden) return;
-    const a = Math.min((t - cp) / 1000 || 0.016, 0.05);
+    const a = Math.min(Math.max(0, t - cp) / 1000, 0.05);
     cp = t;
     bM += (a - bM) * 0.06;
     S = Q(); // smooth velocity response to measured frame time; keep all effects
