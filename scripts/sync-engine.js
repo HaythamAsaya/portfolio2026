@@ -9,6 +9,88 @@
     ['Conversational UX', ['p_mars']],
     ['Print', ['p_mag', 'p_rise', 'p_bis', 'p_covid']],
   ];
+  // The card names the work. Each follow-up adds one different detail.
+  const stories = {
+    p_egg: {
+      intro: 'an interactive web story told through the changing shape of an egg.',
+      brief: 'The challenge was to tell a story with a single shape that stays recognisable as it changes.',
+      build: 'The coloured layers share an outline but vary in width. That gives the egg depth as its silhouette changes.',
+      result: 'Haytham designed the motion and built the responsive layout so the animation stays in focus on any screen.',
+    },
+    p_match: {
+      intro: 'an app that helps friends pick a sport and find a place to play.',
+      brief: 'The team wanted to make it easier for friends to go from “Let’s play” to choosing a venue.',
+      build: 'The map stays visible while you pick a sport. Choose tennis, for example, and you go straight to a list of venues.',
+      result: 'Haytham redesigned the onboarding experience and built an interactive prototype. The project reported a 40% lift in onboarding and engagement after the redesign.',
+    },
+    p_mag: {
+      intro: 'a magazine full of ideas for growing plants and spending time in a greenhouse.',
+      brief: 'Readers should be able to spot an idea for their own greenhouse just by flipping through the pages.',
+      build: 'Foliage draws you in on the cover. Inside, large photos and generous white space make the practical advice easy to scan.',
+      result: 'Haytham designed the cover, chose the typography and laid out the pages.',
+    },
+    p_pop: {
+      intro: 'a looping animation that brings a pop-art print to life.',
+      brief: 'The aim was to capture the movement of an elephant while keeping the bold look of a print.',
+      build: 'The elephant stays dark against a backdrop that jumps from yellow to purple, green and red. Your eye follows the silhouette through each change.',
+      result: 'Haytham explored the colour combinations and animated the elephant in a continuous loop.',
+    },
+    p_res: {
+      intro: 'a visual identity and website for an architecture studio.',
+      brief: 'The studio needed a recognisable signature that could sit alongside detailed photographs of its buildings.',
+      build: 'A single diagonal stroke joins the R and A in the logo. The website uses the same simple lines to keep the architecture in focus.',
+      result: 'Haytham created the monogram and brand identity, then designed how visitors browse the studio’s work online.',
+    },
+    p_sgh: {
+      intro: 'an animated guide to assembling a greenhouse, from the base to the roof.',
+      brief: 'The tricky part was showing exactly where each new piece fits into the frame.',
+      build: 'The viewpoint stays fixed. As each part appears, you can still see the frame behind it and where the two connect.',
+      result: 'Haytham created the step-by-step animation, showing how the base, walls and roof come together.',
+    },
+    p_mars: {
+      intro: 'a chatbot prototype with a hand-drawn robot as its guide.',
+      brief: 'The goal was to give the bot a personality and make it easy to decide what to ask next.',
+      build: 'The prototype uses natural language processing to interpret questions. Each reply gives visitors a clue about where the conversation can go.',
+      result: 'Haytham explored the character design, built the conversational prototype and tested it with users.',
+    },
+    p_bis: {
+      intro: 'an event campaign that pairs a web banner with a printed roll-up.',
+      brief: 'The invitation had to be recognisable both on a screen and from across a room.',
+      build: 'A green ring frames the photos in both layouts. The web banner leaves room for details, while the tall sign puts the event name first.',
+      result: 'Haytham adapted Bisnode’s existing identity for the online invitation and the printed event display.',
+    },
+    p_purr: {
+      intro: 'a one-tap browser game set among high-contrast clouds.',
+      brief: 'The challenge was to make every tap feel satisfying, even with just one action to play with.',
+      build: 'JavaScript updates the game with each tap. Responsive CSS adapts the scene to smaller screens, where the contrast keeps the clouds easy to see.',
+      result: 'Haytham built the game for the browser, including the tap interaction and the layout for different screen sizes.',
+    },
+    p_rise: {
+      intro: 'an illustrated poster for a night patrol event in Ronneby.',
+      brief: 'The poster had to catch your eye from a distance and make the meeting time and place easy to find up close.',
+      build: 'Oversized yellow lettering sits alongside a warm-toned lion. The smaller details stay at the edges so the illustration holds together.',
+      result: 'Haytham designed the print poster, combining the illustration, headline and event details.',
+    },
+    p_covid: {
+      intro: 'a public health campaign that carries one visual idea from posters to animated social posts.',
+      brief: 'The campaign needed to feel familiar whether you saw it in print or scrolling through a feed.',
+      build: 'A branching ink pattern ties the pieces together. In motion, shifts in colour and rhythm make the image recognisable even without a logo.',
+      result: 'Haytham developed the visual identity and created the posters, digital ads and social artwork.',
+    },
+  };
+  const skillsCopy = {
+    web: 'Haytham builds sites and browser tools that work across screen sizes, then checks them on real devices.',
+    'design,brand': 'Haytham maps the steps your customers take, prototypes the tricky parts and gives the experience a consistent visual identity.',
+    'cms,commerce': 'Haytham designs stores that shoppers can browse easily and gives your team a practical way to keep products and content up to date.',
+    'insight,growth': 'Haytham can find where visitors drop out, test a change and check whether more people complete the action you care about.',
+    'ops,ai': 'Haytham builds small tools for repetitive tasks. He also prototypes guides like me to help visitors decide what to do next.',
+  };
+  const examples = {
+    p_match: 'Notice how choosing a sport takes you straight to venues. That’s the kind of shortcut I’d look for in your task.',
+    p_res: 'For your inquiry page, I’d borrow the way the studio lets its work speak first. Then I’d put a contact option beside the example.',
+    p_sgh: 'The useful idea for your animation is to reveal one step at a time so people can see what changed.',
+    p_mars: 'The part I’d borrow for your guide is how each reply helps visitors choose their next question.',
+  };
   const paths = {
     project: [
       [
@@ -243,7 +325,9 @@
       state = next;
       remember();
     }
-    function choose(action, arg) {
+    function choose(action, arg, introduce = false) {
+      const modal = action === 'modal';
+      if (modal) action = 'case';
       if (action === 'reset' || action === 'sent') {
         history = [];
         saved = resumable = null;
@@ -280,14 +364,14 @@
         }
         if (!candidates.length) candidates = pool.filter((x) => x !== state.id);
         if (!candidates.length) candidates = ids.filter((x) => x !== state.id);
-        return choose('case', candidates[Math.floor(Math.random() * candidates.length)]);
+        return choose('case', candidates[Math.floor(Math.random() * candidates.length)], true);
       }
       if (action === 'group') interest = arg;
       if (action === 'case') {
         if (!seen.includes(arg)) seen.push(arg);
         if (!groups[interest]?.[1].includes(arg)) interest = groups.findIndex((g) => g[1].includes(arg));
       }
-      if (action === 'cap') interest = [1, 0, 1, 1, 4][arg] ?? -1;
+      if (action === 'cap') interest = [1, 0, 1, -1, 4][arg] ?? -1;
       if (action === 'project' || action === 'hire' || action === 'discover') {
         const kind = action === 'hire' ? 'hire' : 'project';
         return move({
@@ -343,7 +427,7 @@
         }
         return move(updated);
       }
-      move({ page: action, id: arg, interest });
+      move({ page: action, id: arg, interest, introduce, modal });
     }
     function deadline(s) {
       if (s.stage === 2 || s.fields.context.startsWith(stages[2])) return 'First discussion';
@@ -372,7 +456,8 @@
             ? outcomes[arg][1]
             : phrases[stages[arg]];
       if (action === 'project' && arg) return arg.goal || arg;
-      if (action === 'case') return 'Tell me about ' + projects[arg].title + '.';
+      if (action === 'modal') return 'What was the idea behind “' + projects[arg].title + '”?';
+      if (action === 'case') return 'Tell me about “' + projects[arg].title + '”.';
       if (action === 'cap') return 'Tell me about ' + caps[arg].title.toLowerCase() + '.';
       if (action === 'group') return 'I’m interested in ' + label[0].toLowerCase() + label.slice(1) + '.';
       if (action === 'sample') return label + '.';
@@ -525,9 +610,9 @@
         case 'cap': {
           const c = caps[id];
           return screen(
-            c.title + '\n\n' + c.body + '\n\nTools: ' + c.tools,
+            (skillsCopy[c.id] || c.body) + (c.tools ? '\n\nTools: ' + c.tools : ''),
             ['Discuss this skill', 'project', 'I’d like help with ' + c.title.toLowerCase() + '.'],
-            id === 4 ? sync : related,
+            id === 4 ? sync : id === 3 ? discover : related,
             hire,
           );
         }
@@ -535,17 +620,32 @@
         case 'build':
         case 'result': {
           const p = projects[id];
+          const story = stories[id] || p;
           const sections = {
-            case: ['The brief', p.brief],
-            build: ['How it was built', p.build],
-            result: ['Haytham’s contribution', p.result],
+            case: ['The brief', story.brief],
+            build: ['How it was built', story.build],
+            result: ['Haytham’s contribution', story.result],
           };
+          const previous = history.at(-1);
+          // Only offer details that are new in this run of project questions.
+          const answered = new Set([page]);
+          for (let i = history.length - 1; i >= 0 && history[i].id === id; i--) {
+            const turn = history[i];
+            if (turn.page !== 'case' || turn.modal || history[i - 1]?.id === id) answered.add(turn.page);
+          }
+          const followUp = previous?.id === id;
+          let answer = sections[page][1];
+          if (page === 'case' && !state.modal && !followUp) {
+            const lead = state.introduce ? '“' + p.title + '” is ' : 'It’s ';
+            answer = story.intro ? lead + story.intro : p.title + ' — ' + p.brief;
+            if (previous?.page === 'recommendation' && examples[id]) answer += ' ' + examples[id];
+          }
           return screen(
-            p.title + (page === 'build' ? ' · Haytham’s notes' : '') + '\n\n' + sections[page][1],
+            answer,
             ...Object.entries(sections)
-              .filter(([k, v]) => k !== page && v[1])
+              .filter(([k, v]) => !answered.has(k) && v[1])
               .map(([k, v]) => [v[0], k, id]),
-            ['View ' + p.title, 'open', id],
+            ['View project', 'open', id],
             [
               'Plan something similar',
               'project',
@@ -600,7 +700,7 @@
         return null;
       if (action === 'cap' && state.page === 'cap' && state.id === id) return null;
       if (state.fields && state.source === action + ':' + id) return null;
-      return action;
+      return action === 'case' ? 'modal' : action;
     }
     return {
       entry,
