@@ -372,11 +372,33 @@
     openGame,
     openCase: (id) => openCase(cards.find((c) => getLink(c).dataset.project === id)),
   };
-  // Keep the original Netlify analytics integration off unless a visitor enables it.
-  if (location.hostname === 'asaya.netlify.app') {
+  // The game is lazy-loaded. Reset must also work before the first play.
+  const privacy = $('privacy');
+  $('privacy-choice').hidden = false;
+  $('privacy-choice').onclick = () => privacy.showModal();
+  $('privacy-title').textContent = 'Privacy & data';
+  const resetArea = document.createElement('p');
+  resetArea.style.borderTop = '1px solid var(--line)';
+  resetArea.innerHTML = '<button type="button" class="text-btn">Reset Star Sync progress</button><span role="status"></span>';
+  privacy.append(resetArea);
+  const status = resetArea.lastElementChild;
+  privacy.addEventListener('close', () => { status.textContent = ''; });
+  resetArea.firstElementChild.onclick = () => {
+    if (!confirm('Reset Star Sync on this browser? This permanently deletes taps, ascensions, badges, scores and progress. Sound and haptic settings will stay the same.')) return;
+    try {
+      for (const key of ['asaya_starsync_badges_v2', 'asaya_starsync_best', 'starsync_ascension_v1'])
+        localStorage.removeItem(key);
+      dispatchEvent(new Event('starsync:reset'));
+      status.textContent = ' Progress reset.';
+    } catch {
+      status.textContent = ' Could not clear browser storage.';
+    }
+  };
+  if (location.hostname !== 'asaya.netlify.app') {
+    privacy.querySelector('p').hidden = true;
+    $('analytics').closest('label').hidden = true;
+  } else {
     const analytics = $('analytics');
-    $('privacy-choice').hidden = false;
-    $('privacy-choice').onclick = () => $('privacy').showModal();
     let enabled = false;
     try {
       enabled = localStorage.getItem('asaya.analytics') !== 'no';
