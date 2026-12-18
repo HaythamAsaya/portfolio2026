@@ -29,6 +29,14 @@
   }));
   const bot = window.__bot.create(projects, caps);
   const generated = new Map();
+  // Pair each engine snapshot with the visible turn it opened.
+  const turns = [];
+  const note = guide.querySelector('.local-note');
+  note.textContent = 'Choices stay in this browser. Reset clears them. Typed edits stay in this tab.';
+  $('clear').title = 'Clear SYNC history and saved choices';
+  function messageFor({ goal, context, limits }) {
+    return [goal, context && 'Context: ' + context, limits].filter(Boolean).join('\n');
+  }
   function line(content, mine = false) {
     const el = document.createElement('div');
     if (mine) el.className = 'mine';
@@ -37,11 +45,20 @@
     while (log.children.length > 24) log.firstElementChild.remove();
     return el;
   }
-  function render() {
+  function render(restore = false) {
     editor.hidden = true;
     options.replaceChildren();
-    const { text, choices } = bot.view();
-    const answer = line(text);
+    const { text, choices, preview } = bot.view();
+    let answer = log.lastElementChild;
+    if (!restore || !answer) {
+      answer = line(text);
+      if (preview) {
+        const card = document.createElement('div');
+        card.style.cssText = 'margin-top:1rem;padding:1rem;border-radius:1rem;background:var(--c)';
+        card.textContent = preview.target + '\n\n' + messageFor(preview);
+        answer.append(card);
+      }
+    }
     for (const [label, action, arg] of choices) {
       const href =
         action === 'cv'
@@ -76,9 +93,7 @@
   }
   function draft() {
     const { target, goal, context, limits } = bot.fields();
-    const message = [goal, context && 'Context: ' + context, limits && 'Constraints: ' + limits]
-      .filter(Boolean)
-      .join('\n');
+    const message = messageFor({ goal, context, limits });
     let conflict = false;
     for (const [key, value] of Object.entries({ subject: target, message })) {
       const field = form.elements[key];
@@ -121,21 +136,55 @@
         guide.close();
         return site.openCase(arg);
     }
-    line(label, true);
+    if (action === 'home') {
+      turns.length = 0;
+      log.replaceChildren();
+      bot.choose('home');
+      render();
+      return;
+    }
+    if (action === 'back') {
+      const previous = turns.pop();
+      bot.choose('back');
+      if (!previous || !log.contains(previous)) {
+        log.replaceChildren();
+        render();
+        return;
+      }
+      while (log.lastElementChild !== previous) log.lastElementChild.remove();
+      render(true);
+      return;
+    }
+    if (action === 'save' && bot.view().preview) {
+      log.lastElementChild.remove();
+      bot.choose(action, arg);
+      render();
+      return;
+    }
+    if (turns.length === 24) turns.shift();
+    turns.push(log.lastElementChild);
+    const sentence = bot.voice(label, action, arg);
+    if (sentence) line(sentence, true);
     bot.choose(action, arg);
     render();
   }
   editor.onsubmit = (e) => {
     e.preventDefault();
     const fields = Object.fromEntries(new FormData(editor));
+    if (!fields.goal.trim() && !fields.context.trim() && !fields.limits.trim()) {
+      editor.elements.goal.setCustomValidity('Add a short goal for this inquiry.');
+      editor.elements.goal.reportValidity();
+      editor.elements.goal.setCustomValidity('');
+      return;
+    }
     fields.target = fields.target.trim() || bot.fields().target;
     select('Save changes', 'save', fields);
   };
   $('cancel-edit').onclick = () => {
-    line('Cancel', true);
-    render();
+    render(true);
   };
-  function reset() {
+  function reset(event) {
+    turns.length = 0;
     for (const [field, value] of generated)
       if (field.value === value) {
         field.value = '';
@@ -145,13 +194,13 @@
     $('draft').hidden = true;
     log.replaceChildren();
     editor.reset();
-    bot.choose('reset');
+    bot.choose(event?.type === 'sync:sent' ? 'sent' : 'reset');
     render();
   }
   $('clear').onclick = reset;
   window.askGuide = ({ project, capability, experience } = {}) => {
     if (!guide.open) guide.showModal();
-    if (!log.children.length) reset();
+    if (!log.children.length) render();
     const cap = caps.findIndex((c) => c.id === capability);
     if (project && projects[project]) select(projects[project].title, 'case', project);
     else if (cap >= 0) select(caps[cap].title, 'cap', cap);
