@@ -428,7 +428,15 @@
       c.innerHTML = a;
     }
     c.innerHTML = a + a;
-    return { row: b, tr: c, dir: k ? 1 : -1, stars: [], half: 0, anim: null, dur: 0 };
+    // One fade surface per ribbon. The original glyphs still define hit positions.
+    const ghosts = document.createElement('div');
+    ghosts.className = 'ss-ghosts';
+    ghosts.style.display = 'none';
+    c.classList.add('ss-grouped');
+    ghosts.setAttribute('aria-hidden', 'true');
+    ghosts.innerHTML = '<b>★</b>'.repeat(c.childElementCount / 2);
+    c.append(ghosts);
+    return { row: b, tr: c, ghosts, dir: k ? 1 : -1, stars: [], half: 0, anim: null, dur: 0 };
   });
   const bP = (r) => {
     const t = r.anim && +r.anim.currentTime;
@@ -468,8 +476,10 @@
     B.style.setProperty('--ribbon-mid', (first.offsetTop + first.offsetHeight + last.offsetTop) / 2 + 'px');
     aB = cvs.clientHeight;
     dpr = Math.min(aG ? 1.5 : 2, window.devicePixelRatio || 1);
-    cvs.width = Math.max(1, Math.round(F * dpr));
-    cvs.height = Math.max(1, Math.round(aB * dpr));
+    const width = Math.max(1, Math.round(F * dpr));
+    const height = Math.max(1, Math.round(aB * dpr));
+    if (cvs.width !== width) cvs.width = width;
+    if (cvs.height !== height) cvs.height = height;
     const c = cvs.getBoundingClientRect();
     sx = cvs.width / (c.width || F || 1);
     sy = cvs.height / (c.height || aB || 1);
@@ -514,12 +524,16 @@
       r.baseStars = [];
       r.allStars = [];
       for (const n of r.tr.children) {
+        if (n === r.ghosts) continue;
         const g = n.getBoundingClientRect();
         const center = g.left - f.left + g.width / 2;
         r.allStars.push(center);
         if (n.tagName === 'EM') r.baseStars.push(center);
       }
       r.stars = z > 0 ? r.allStars : r.baseStars;
+      r.baseStars.forEach((x, index) => {
+        r.ghosts.children[index].style.left = x + 'px';
+      });
       bw(r, d[i]);
     });
   };
@@ -1274,7 +1288,7 @@
     releasePairs(j);
     bS(G, H);
     const D = BP.best < M,
-      O = q > 0.6 && A >= 2;
+      O = glow > 0 && q > 0.6 && A >= 2;
     if (!D && !O && !aF.length && !am.length && !av.length && Z <= 0 && f >= aL) {
       if (cq) {
         ctx.clearRect(0, 0, F, aB);
@@ -1303,7 +1317,8 @@
           W = k ? C : B;
         for (let i = 0; i < r.stars.length; i++) {
           const J = U + r.stars[i];
-          if (J > -e && J < F + e) ctx.drawImage(T, J - e, W - e, e * 2, e * 2);
+          if (J >= F + e) break;
+          if (J > -e) ctx.drawImage(T, J - e, W - e, e * 2, e * 2);
         }
       }
     }
@@ -1320,9 +1335,11 @@
       ctx.lineTo(BP.d, l[1].y + l[1].top);
       ctx.stroke();
       ctx.lineCap = 'butt';
-      ctx.globalAlpha = k * g * glow;
-      ctx.drawImage(P, BP.a - u, B - u, u * 2, u * 2);
-      ctx.drawImage(P, BP.d - u, C - u, u * 2, u * 2);
+      if (glow) {
+        ctx.globalAlpha = k * g * glow;
+        ctx.drawImage(P, BP.a - u, B - u, u * 2, u * 2);
+        ctx.drawImage(P, BP.d - u, C - u, u * 2, u * 2);
+      }
       if (BP.best <= j) {
         const p = (f % 520) / 520;
         ctx.globalAlpha = (1 - p) * 0.8 * g;
@@ -1343,6 +1360,7 @@
         ctx.moveTo(p.a, l[0].y + l[0].bottom);
         ctx.lineTo(p.d, l[1].y + l[1].top);
         ctx.stroke();
+        if (!glow) continue;
         ctx.globalAlpha *= glow;
         const v = fs * (aG ? 0.68 : 0.85),
           Q = aj(c);
