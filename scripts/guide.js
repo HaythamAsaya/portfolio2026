@@ -106,11 +106,9 @@
     }
     form.elements.consent.checked = false;
     for (const key of ['name', 'message']) form.elements[key].setCustomValidity('');
-    $('outcome').hidden = true;
-    $('draft').hidden = false;
-    $('draft').querySelector('span').textContent = conflict
-      ? 'Your existing text was kept. Review it before sending.'
-      : 'Review your draft before sending.';
+    const outcome = $('outcome');
+    outcome.hidden = !conflict;
+    if (conflict) outcome.textContent = 'Your existing text was kept.';
     contact();
   }
   function select(label, action, arg) {
