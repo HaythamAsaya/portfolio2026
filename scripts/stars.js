@@ -212,6 +212,9 @@
     S = ba,
     vis = ba,
     taps = 0,
+    attempts = 0,
+    hits = 0,
+    mastery = 0,
     T = 0,
     A = 0,
     on = !1,
@@ -233,6 +236,12 @@
     if (bj) {
       ac = Math.max(0, Math.min(999999, Math.floor(Number(bj.cycle) || 0)));
       if (Number.isSafeInteger(bj.taps) && bj.taps > 0) taps = bj.taps;
+      if (Number.isSafeInteger(bj.attempts) && Number.isSafeInteger(bj.hits) &&
+          bj.attempts >= bj.hits && bj.hits >= 0) {
+        attempts = bj.attempts;
+        hits = bj.hits;
+        mastery = Number(bj.mastery) || 0;
+      }
       T = Math.max(0, Math.floor(Number(bj.score) || 0));
       ay = Math.max(0, Math.min(99.99, Number(bj.prog) || 0));
     }
@@ -253,7 +262,7 @@
   function E() {
     if (cleared) return;
     try {
-      localStorage.setItem(cA, JSON.stringify({ cycle: ac, score: T, prog: ay, taps }));
+      localStorage.setItem(cA, JSON.stringify({ cycle: ac, score: T, prog: ay, taps, attempts, hits, mastery }));
     } catch (_) {}
   }
   addEventListener('pagehide', E);
@@ -295,7 +304,7 @@
   let output;
   const closeButton = game.querySelector('.quit');
   const controls = document.createElement('div');
-  controls.style.cssText = 'display:flex;gap:.3rem;margin-left:auto';
+  controls.className = 'ss-controls';
   closeButton.before(controls);
   controls.append(closeButton);
   function toggle(key, label, icon, change) {
@@ -311,7 +320,6 @@
       button.setAttribute('aria-pressed', String(enabled));
       button.title = (enabled ? 'Turn off ' : 'Turn on ') + label.toLowerCase();
       button.querySelector('path:last-child').style.display = enabled ? 'none' : '';
-      button.style.color = enabled ? 'var(--fg)' : 'var(--m)';
     }
     draw();
     button.onclick = e => {
@@ -554,6 +562,29 @@
     if (!document.hidden) cu();
   });
   const BP = { best: 1e9, bx: 0, a: 0, d: 0 };
+  // The track repeats twice. Use the same ID across wraps and meteor mode.
+  const claimed = [];
+  function slot(row, index) {
+    return (row.stars === row.baseStars ? index * 2 + 1 : index) % (row.allStars.length / 2);
+  }
+  function used(i, j) {
+    if (!claimed.length) return false;
+    const top = slot(l[0], i), bottom = slot(l[1], j);
+    for (const pair of claimed) if (pair.top === top && pair.bottom === bottom) return true;
+    return false;
+  }
+  function position(row, id) {
+    const x = row.x + row.allStars[id];
+    return x < 0 ? x + row.half : x;
+  }
+  function releasePairs(radius) {
+    for (let k = claimed.length - 1; k >= 0; k--) {
+      const pair = claimed[k];
+      const x = position(l[0], pair.top), y = position(l[1], pair.bottom);
+      if (x >= F || y >= F || Math.abs(x - y) > Math.max(radius, pair.radius))
+        claimed.splice(k, 1);
+    }
+  }
   function bS(f, g) {
     BP.best = 1e9;
     const b = l[0].stars,
@@ -573,7 +604,7 @@
       }
       if (a >= F || d >= F) break;
       const e = Math.abs(a - d);
-      if (e < BP.best) {
+      if (e < BP.best && !used(i, j)) {
         BP.best = e;
         BP.a = a;
         BP.d = d;
@@ -600,6 +631,7 @@
           f = Math.abs(a - d);
         if (d <= 0 || d < a - c) continue;
         if (d >= F || d > a + c) break;
+        if (used(i, j)) continue;
         e.push({ i, j, a, d, diff: f, x: (a + d) * 0.5, kind: aV(j) });
       }
     }
@@ -659,6 +691,25 @@
     return r;
   }
   const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+  const accuracy = document.createElement('span');
+  accuracy.className = 'ss-accuracy';
+  accuracy.innerHTML = '<strong></strong> ACCURACY';
+  hud.append(accuracy);
+  const percent = accuracy.firstElementChild;
+  function showAccuracy(earned = false) {
+    const value = attempts ? 100 * hits / attempts : 0;
+    percent.textContent = attempts ? value.toFixed(1) + '%' : '—';
+    if (!earned || attempts < 10) return;
+    const milestone = [100, 95, 90, 80, 70, 50].find(mark => value >= mark);
+    if (!milestone || milestone <= mastery) return;
+    mastery = milestone;
+    if (!RM) percent.animate([
+      { textShadow: 'none' },
+      { textShadow: '0 0 10px var(--a)', color: 'var(--a)' },
+      { textShadow: 'none' }
+    ], { duration: 950, easing: 'ease-out' });
+  }
+  showAccuracy();
   function showTaps(animate) {
     sc.textContent = taps < 10000 ? taps.toLocaleString('en-US') : compact.format(taps);
     sc.setAttribute('aria-label', String(taps));
@@ -715,7 +766,6 @@
     }
 
     const d = (bt ? 2 : 1) * (z > 0 ? 2 : 1);
-    bI = performance.now() + 280;
     const g = f <= b * 0.38;
     if (g) {
       hud.style.setProperty($3, aQ[Math.floor(A / 3) % 4]);
@@ -742,11 +792,9 @@
   }
   function cJ(x, y, close) {
     if (ao > 0) {
-      bI = performance.now() + 280;
       ai(x, y, 'PROTECTED', PAL()[Math.floor(Math.random() * 4)], !1, !1);
       return;
     }
-    bI = performance.now() + 450;
     A = 0;
     hud.style.setProperty($3, modeColor(M));
     ay = Math.max(0, ay - (br * 100) / target());
@@ -885,12 +933,19 @@
     if (performance.now() < bI) return 'cool';
     const a = aE();
     aC();
+    releasePairs(a);
     const b = Y(l[0].x, l[1].x, a);
     if (!b.length) {
+      // A repeated tap on a still-aligned pair is neutral, never a second score.
+      for (const pair of claimed) {
+        if (Math.abs(position(l[0], pair.top) - position(l[1], pair.bottom)) <= a)
+          return 'repeat';
+      }
       bS(l[0].x, l[1].x);
       return BP.best <= a * 1.25 ? 'close' : 'miss';
     }
     tapProgress = 0;
+    for (const p of b) claimed.push({ top: slot(l[0], p.i), bottom: slot(l[1], p.j), radius: a });
     if (b.some((p) => p.diff <= a * 0.38)) A++;
     const normal = z <= 0 && !ao;
     let c = !1;
@@ -936,6 +991,12 @@
     queueSave();
     if (!on) return bW();
     const result = bU();
+    // Count each judged input once, including protected misses and multi-star hits.
+    if (result !== 'cool' && result !== 'repeat') {
+      attempts++;
+      if (result === 'hit') hits++;
+      showAccuracy(result === 'hit');
+    }
     if (result === 'miss' || result === 'close') cJ(x, y, result === 'close');
   }
   // On touchscreens the unused space around the ribbons is playable too.
@@ -1207,6 +1268,7 @@
       M = j * 2.6;
     const B = l[0].y + l[0].center,
       C = l[1].y + l[1].center;
+    releasePairs(j);
     bS(G, H);
     const D = BP.best < M,
       O = q > 0.6 && A >= 2;
@@ -1387,8 +1449,11 @@
   }
   function resetProgress() {
     // Prevent queued saves or pagehide from restoring erased data.
+    claimed.length = 0;
     cleared = true;
     H.clear();
+    attempts = hits = mastery = 0;
+    showAccuracy();
     taps = T = bD = A = ac = ay = bs = J = bI = meteorCooldown = meteorTaps = tapProgress = 0;
     z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
     bv = reverseFlip = false;
