@@ -156,19 +156,6 @@
       return;
     }
     if (z <= 0) meteorCooldown = Math.max(0, meteorCooldown - a);
-    if (ac >= 2) {
-      J += a;
-      if (J >= reverseAfter) {
-        J = 0;
-        reverseAfter = 12 + Math.random() * 12;
-        bv = !bv;
-        bG = ac >= 3 ? (bv ? 1.12 : 1) : 1;
-        for (const r of l)
-          if (r.anim && r.anim.currentTime < r.dur * 2) r.anim.currentTime += r.dur * 10000;
-        S = Q();
-        ag();
-      }
-    }
     bu(a);
     if (ab > 0) {
       ab -= a;
@@ -226,11 +213,7 @@
     bJ = null,
     bK = null;
   const cA = 'starsync_ascension_v1';
-  let ac = 0,
-    bv = !1,
-    bG = 1,
-    J = 0,
-    reverseAfter = 12 + Math.random() * 12;
+  let ac = 0;
   try {
     const bj = JSON.parse(localStorage.getItem(cA) || 'null');
     if (bj) {
@@ -450,7 +433,7 @@
     }
   }
   const ag = () => {
-    const a = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip !== bv ? -1 : 1);
+    const a = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip ? -1 : 1);
     for (const r of l) if (r.anim && r.anim.playbackRate !== a) r.anim.playbackRate = a;
   };
   function bw(r, p) {
@@ -461,8 +444,8 @@
       [{ transform: `translate3d(${a}px,0,0)` }, { transform: `translate3d(${b}px,0,0)` }],
       { duration: r.dur, iterations: Infinity, easing: 'linear' },
     );
-    r.anim.currentTime = (p + (reverseFlip || bv ? 10000 : 0)) * r.dur;
-    r.anim.playbackRate = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip !== bv ? -1 : 1);
+    r.anim.currentTime = (p + (reverseFlip ? 10000 : 0)) * r.dur;
+    r.anim.playbackRate = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip ? -1 : 1);
     if (!ar) r.anim.pause();
   }
   const U = () => {
@@ -682,8 +665,7 @@
   const Q = () => {
     const v =
       (ba + (cP - ba) * Math.pow(ay / bB, 0.7)) *
-      (1 + Math.min(0.52, 0.08 * Math.min(ac, 4) + 0.04 * Math.log2(1 + Math.max(0, ac - 4)))) *
-      bG;
+      (1 + Math.min(0.52, 0.08 * Math.min(ac, 4) + 0.04 * Math.log2(1 + Math.max(0, ac - 4))));
     return (v / Math.hypot(1, v / (6 * fs * K))) * frameScale * I[M].rate;
   };
   function cE(d) {
@@ -889,10 +871,6 @@
     if (b) dispatchEvent(new Event('starsync'));
     const previous = rank()[0];
     ac++;
-    bv = !1;
-    bG = 1;
-    J = 0;
-    reverseAfter = 12 + Math.random() * 12;
     aJ(0);
     if (z > 0) {
       z = 0;
@@ -1484,15 +1462,14 @@
     H.clear();
     attempts = hits = mastery = 0;
     showAccuracy();
-    taps = T = bD = A = ac = ay = bs = J = bI = meteorCooldown = meteorTaps = tapProgress = 0;
+    taps = T = bD = A = ac = ay = bs = bI = meteorCooldown = meteorTaps = tapProgress = 0;
     z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
-    bv = reverseFlip = false;
-    bG = aw = 1;
+    reverseFlip = false;
+    aw = 1;
     O = 'core';
     aI = 4;
     u = 0;
     aT = 20 + Math.floor(Math.random() * 12);
-    reverseAfter = 12 + Math.random() * 12;
     vis = S = ba;
     aF.length = am.length = av.length = 0;
     pd.fill(0);
