@@ -810,3 +810,14 @@
 @media (pointer: coarse), (max-width: 600px) {
   #game #star-sync.on { padding-bottom: max(106px, 20px + 18dvh); }
 }
+
+/* Keep the blur on the page, separate from the moving top-layer game. */
+@supports selector(body:has(#game:modal)) {
+  body:has(#game:modal) {
+    filter: blur(8px);
+    will-change: filter;
+  }
+  #game:modal::backdrop {
+    backdrop-filter: none;
+  }
+}
