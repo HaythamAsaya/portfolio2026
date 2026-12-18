@@ -271,7 +271,9 @@
   });
   let ar = !1,
     q = RM ? 0.5 : 1,
-    bM = 0.0167,
+    frameScale = 1,
+    sampleTime = 0,
+    sampleFrames = 0,
     cq = !1,
     Z = 0,
     ad = $7,
@@ -506,9 +508,8 @@
       r.bottom = j ? p + m.actualBoundingBoxDescent - f.top : e.bottom - f.top;
       r.center = (r.top + r.bottom) / 2;
       r.half = f.width / 2;
-      // A resize can land during the short miss shake. Exclude its translation.
-      const shift = getComputedStyle(r.row).transform;
-      r.origin = f.left - c.left - (shift === 'none' ? 0 : new DOMMatrixReadOnly(shift).m41);
+      // Canvas and ribbons move together, including during a resize.
+      r.origin = f.left - c.left;
       r.y = f.top - c.top;
       r.baseStars = [];
       r.allStars = [];
@@ -546,6 +547,7 @@
   }
   function cu() {
     if (on && ar && !raf) {
+      sampleTime = sampleFrames = 0;
       cp = performance.now();
       raf = requestAnimationFrame(ch);
     }
@@ -668,7 +670,7 @@
       (ba + (cP - ba) * Math.pow(ay / bB, 0.7)) *
       (1 + Math.min(0.52, 0.08 * Math.min(ac, 4) + 0.04 * Math.log2(1 + Math.max(0, ac - 4)))) *
       bG;
-    return (v / Math.hypot(1, v / (6 * fs * K))) * Math.min(1, 0.024 / bM) * I[M].rate;
+    return (v / Math.hypot(1, v / (6 * fs * K))) * frameScale * I[M].rate;
   };
   function cE(d) {
     const a = ay;
@@ -811,6 +813,7 @@
     }
     av.push({ sp: G(close ? 'SO CLOSE!' : 'off-beat', b, 16), x: ah(x), y, t: 0, dur: 0.7 });
     cF(hud, 7);
+    cF(cvs, 6);
     for (const r of l) cF(r.row, 6);
     bl(0, !0);
     aO(22);
@@ -1423,8 +1426,17 @@
     if (!ar || document.hidden) return;
     const a = Math.min(Math.max(0, t - cp) / 1000, 0.05);
     cp = t;
-    bM += (a - bM) * 0.06;
-    S = Q(); // smooth velocity response to measured frame time; keep all effects
+    // Keep the low-FPS assist, but ignore transient stalls and small rate fluctuations.
+    if (a > 0) {
+      sampleTime += a;
+      sampleFrames++;
+      if (sampleTime >= 1.5) {
+        const scale = Math.min(1, 0.024 * sampleFrames / sampleTime);
+        if (scale === 1 || Math.abs(scale - frameScale) >= 0.05) frameScale = scale;
+        sampleTime = sampleFrames = 0;
+      }
+    }
+    S = Q();
     if (vis !== S) {
       vis += (S - vis) * (1 - Math.exp(-a * cn));
       if (Math.abs(vis - S) < 0.3) vis = S;
