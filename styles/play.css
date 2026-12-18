@@ -839,3 +839,43 @@
     backdrop-filter: none;
   }
 }
+
+/* Permanent medals sit outside the gameplay effects. */
+#game p.ss-pins {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:clamp(4px,1vw,12px);
+  padding:12px 0;
+  min-height:74px;
+}
+.ss-pins svg {display:block;width:clamp(33px,10vw,44px)}
+#game .ss-award {
+  position:absolute;
+  z-index:6;
+  inset:0;
+  pointer-events:none;
+  text-align:center;
+}
+#game .ss-award:not([hidden]) {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+}
+.ss-award svg {width:clamp(62px,13vw,94px);filter:drop-shadow(0 0 16px #f6c96340)}
+.ss-award strong {font-size:clamp(22px,4vw,32px);letter-spacing:-.04em;margin:8px 0}
+.ss-award small {font:600 clamp(9px,1.3vw,11px) Mono,monospace;text-transform:uppercase;letter-spacing:.1em;color:var(--m)}
+#star-sync.awarding :is(.row,.hud,.fx) {opacity:.07;transition:none}
+#star-sync.ss-warning .hud.corrupted {
+  animation:ss-warn .75s ease-in-out 2;
+  outline:2px solid #ff4567;
+}
+@keyframes ss-warn {
+  0%,100% {outline-color:transparent}
+  50% {outline-color:#ff4567;box-shadow:0 0 22px #ff456775}
+}
+@media (prefers-reduced-motion:reduce) {
+  #star-sync.ss-warning .hud.corrupted {animation:none}
+}
+#star-sync.awarding :is(.hud,.track,.ss-ghosts) {animation-play-state:paused}
