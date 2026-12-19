@@ -221,10 +221,8 @@
     az = !1,
     aA = 0,
     cp = 0,
-    bI = 0,
     raf = 0,
-    bJ = null,
-    bK = null;
+    bJ = null;
   const cA = 'starsync_ascension_v1';
   let ac = 0;
   try {
@@ -1110,13 +1108,11 @@
       if (celebrationAge >= 1.5) {
         celebration = 0;
         B.classList.remove('celebrating');
-        bI = performance.now() + 220;
         ag();
         cu();
       }
       return 'cool';
     }
-    if (performance.now() < bI) return 'cool';
     const a = aE();
     aC();
     releasePairs(a);
@@ -1168,7 +1164,7 @@
   }
   game.addEventListener('close', flushSave);
   function cl(x, y) {
-    // Count physical inputs before scoring, including misses and cooldowns.
+    // Count physical inputs before scoring, including misses and celebration taps.
     cleared = false;
     taps++;
     if (taps % 100 === 0 && ![1000, 10000, 50000, 100000].includes(taps))
@@ -1207,45 +1203,15 @@
   game.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.isPrimary === false || e.target.closest('button, a, .win')) return;
+      if (!e.isPrimary || e.button !== 0 || e.target.closest('button, a, .win')) return;
       if (e.pointerType === 'mouse' && !B.contains(e.target)) return;
       if (document.activeElement !== B) B.focus({ preventScroll: true });
-      if (e.pointerType === 'mouse') {
-        if (e.button === 0) cl(e.offsetX, e.offsetY);
-        return;
-      }
-      bK = {
-        id: e.pointerId,
-        x: e.clientX,
-        y: e.clientY,
-        t: e.timeStamp,
-        ox: e.target === B ? e.offsetX : F / 2,
-        oy: e.target === B ? e.offsetY : aN,
-        s: 0,
-      };
-    },
-    { passive: !0 },
-  );
-  game.addEventListener(
-    'pointerup',
-    (e) => {
-      if (e.isPrimary === false) return;
-      const d = bK;
-      bK = null;
-      if (!d || e.pointerType === 'mouse' || d.id !== e.pointerId || d.s === 1) return;
-      if (Math.abs(e.clientX - d.x) > 12 || Math.abs(e.clientY - d.y) > 12 || e.timeStamp - d.t > 450)
-        return;
-      cl(d.ox, d.oy);
+      // Judge the current alignment once on contact, including the mobile margins.
+      if (e.target === B || e.pointerType === 'mouse') cl(e.offsetX, e.offsetY);
+      else cl(F / 2, aN);
       unlockAudio(e);
     },
-    { passive: !0 },
-  );
-  game.addEventListener(
-    'pointercancel',
-    () => {
-      bK = null;
-    },
-    { passive: !0 },
+    { passive: true },
   );
   B.addEventListener('contextmenu', (e) => e.preventDefault());
   // The dialog can temporarily own focus during lazy loading and on reopen.
@@ -1253,7 +1219,7 @@
     if (game.open) {
       B.focus({ preventScroll: true });
       if (!l[0].anim) U();
-    } else bK = null;
+    }
   }
   new MutationObserver(focusGame).observe(game, { attributes: true, attributeFilter: ['open'] });
   focusGame();
@@ -1405,13 +1371,8 @@
   warmNext();
   if (window.requestIdleCallback) requestIdleCallback(prepareAudio);
   else setTimeout(prepareAudio, 250);
-  B.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.pointerType === 'mouse' && e.button === 0) unlockAudio(e);
-    },
-    { passive: true },
-  );
+  // Some touch browsers only allow audio activation on a trusted click.
+  game.addEventListener('click', unlockAudio, { passive: true });
   function ai(x, y, f, b, d, e) {
     ad = b;
     aK = x;
@@ -1672,7 +1633,7 @@
     H.clear();
     attempts = hits = mastery = 0;
     showAccuracy();
-    taps = T = bD = A = ac = ay = bs = bI = meteorCooldown = meteorTaps = tapProgress = 0;
+    taps = T = bD = A = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
     z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
     reverseFlip = false;
     aw = 1;
