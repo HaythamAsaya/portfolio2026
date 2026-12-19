@@ -13,6 +13,7 @@
   if (!B) return;
   const game = B.closest('dialog');
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const shake = !RM || matchMedia('(pointer: fine)').matches;
   const aG = matchMedia('(pointer:coarse)').matches;
   const W = [
     ['UI/UX Design', 'Web Apps', 'Motion', 'Branding', 'Graphic Design', 'Strategy'],
@@ -229,7 +230,7 @@
     const bj = JSON.parse(localStorage.getItem(cA) || 'null');
     if (bj) {
       ac = Math.max(0, Math.min(999999, Math.floor(Number(bj.cycle) || 0)));
-      medals = bj.medals & 63;
+      medals = bj.medals & 1023;
       if (Number.isSafeInteger(bj.taps) && bj.taps > 0) taps = bj.taps;
       if (
         Number.isSafeInteger(bj.attempts) &&
@@ -431,7 +432,7 @@
       if (d) aW(a, 'sine', f * 2, t, 0.022, 0.3);
     } catch (_) {}
   }
-  const colors = ['#e89969', '#cbeaff', '#ffce63', '#9d8aff', '#73ebca', '#f590c6'];
+  const colors = ['#e89969', '#cbeaff', '#ffce63', '#9d8aff', '#73ebca', '#f590c6', '#83e8ff', '#97ec97', '#ff956f', '#ffe793'];
   const shapes = [
     'M20 2L36 10V28L20 42L4 28V10Z',
     'M20 1L39 20L20 41L1 20Z',
@@ -439,6 +440,10 @@
     'M12 2H28L38 13V27L20 42L2 27V13Z',
     'M20 1L27 7L37 8L36 19L39 26L30 31L20 42L10 31L1 26L4 19L3 8L13 7Z',
     'M20 1L28 10L39 6L34 29L20 42L6 29L1 6L12 10Z',
+    'M20 1L37 13L33 32L20 42L7 32L3 13Z',
+    'M6 3H34L39 18L32 32L20 42L8 32L1 18Z',
+    'M20 1L29 6H38L35 25L27 36L20 42L13 36L5 25L2 6H11Z',
+    'M20 1L27 7L38 4L36 15L40 21L33 31L20 43L7 31L0 21L4 15L2 4L13 7Z',
   ];
   const symbols = [
     'M20 9L22 16L29 18L22 20L20 27L18 20L11 18L18 16Z',
@@ -447,20 +452,46 @@
     'M20 7L23 15L31 10L26 18L31 24L23 22L20 29L17 22L9 24L14 18L9 10L17 15Z',
     'M20 7L24 15L31 18L24 21L20 29L16 21L9 18L16 15Z',
     'M9 13L16 18L20 9L24 18L31 13L28 24H12Z',
+    'M20 8L29 18L20 28L11 18ZM20 13L15 18L20 23L25 18Z',
+    'M10 15L20 8L30 15V20L20 13L10 20ZM10 23L20 16L30 23V28L20 21L10 28Z',
+    'M20 6L23 13L30 14L25 19L26 25L20 21L14 25L15 19L10 14L17 13ZM6 10L11 13L9 17ZM34 10L29 13L31 17Z',
+    'M20 5L22 10L27 11L23 14L24 19L20 16L16 19L17 14L13 11L18 10ZM7 13L14 21L20 18L26 21L33 13L29 27H11Z',
   ];
   function pin(i, id) {
     const c = colors[i],
       s = shapes[i];
     return `<svg viewBox="0 0 40 44"><defs><linearGradient id="m${id}" x2=".45" y2="1"><stop stop-color="#fff"/><stop offset=".26" stop-color="${c}"/><stop offset=".55" stop-color="${c}" stop-opacity=".53"/><stop offset=".72" stop-color="${c}"/><stop offset="1" stop-color="#51391e"/></linearGradient></defs><path fill="#141317" d="${s}"/><path fill="url(#m${id})" d="${s}"/><path transform="translate(2.4 2.4) scale(.88)" fill="#12131a" d="${s}"/><path transform="translate(4 4) scale(.8)" stroke="${c}" stroke-width=".7" fill="${c}" fill-opacity=".12" d="${s}"/><path d="${symbols[i]}" fill="url(#m${id})"/><path d="M14 29l6 4 6-4" fill="none" stroke="${c}" stroke-width="1.3"/></svg>`;
   }
+  // The original six bit positions stay stable across upgrades.
   const awards = [
-    ['Star Cadet', '1,000 taps'],
-    ['Star Pilot', '10,000 taps'],
-    ['Star Commander', '50,000 taps'],
-    ['Star Admiral', '100,000 taps'],
+    ['Star Cadet', 500],
+    ['Star Pilot', 3000],
+    ['Star Commander', 15000],
+    ['Star Admiral', 30000],
     ['Stellar Master', '90% accuracy · 10,000+ attempts'],
     ['Cosmic Legend', 'Ascension 100'],
+    ['Star Scout', 1500],
+    ['Star Captain', 7500],
+    ['Star General', 60000],
+    ['Galactic Emperor', 100000],
   ];
+  const order = [0, 6, 1, 7, 2, 3, 8, 9, 4, 5];
+  const tapRanks = order.length - 2;
+  const goalText = (i) => {
+    const goal = awards[i][1];
+    return typeof goal === 'number' ? goal.toLocaleString('en-US') + ' taps' : goal;
+  };
+  let tier = 0, stars, lastFill = -1;
+  function rate() {
+    if (!stars) return;
+    const start = awards[order[tier - 1]][1];
+    const fill = tier === tapRanks ? 1000 :
+      Math.floor(1000 * (taps - start) / (awards[order[tier]][1] - start));
+    if (fill === lastFill) return;
+    lastFill = fill;
+    stars.style.setProperty('--fill', fill / 10 + '%');
+    stars.setAttribute('aria-valuenow', String(fill / 10));
+  }
   const instructions = game.querySelector('p');
   const hint = 'Tap or press Space when two stars line up.';
   B.setAttribute('aria-label', hint);
@@ -474,18 +505,24 @@
     flight;
   const pending = [];
   function displayPins() {
+    stars = null;
+    lastFill = -1;
     instructions.classList.toggle('ss-pins', !!medals);
     if (!medals) {
       instructions.textContent = hint;
       return;
     }
-    instructions.innerHTML = awards
-      .map(([name, goal], i) =>
-        medals & (1 << i)
-          ? `<span role="img" aria-label="${name}, ${goal}" title="${name} · ${goal}" data-pin="${i}">${pin(i, 'pin' + i)}</span>`
-          : '',
-      )
-      .join('');
+    const pins = order.filter(i => medals & (1 << i)).map(i => {
+      const label = awards[i][0] + ' · ' + goalText(i);
+      return `<span role="img" aria-label="${label}" title="${label}" data-pin="${i}">${pin(i, 'pin' + i)}</span>`;
+    }).join('');
+    instructions.innerHTML = '<span class="ss-collection">' + pins + '</span>';
+    if (!tier) return;
+    const name = awards[order[tier - 1]][0];
+    instructions.insertAdjacentHTML('beforeend',
+      `<span class="ss-rating">${name}<span class="ss-stars" role="progressbar" aria-label="${name} mastery">★★★★</span></span>`);
+    stars = instructions.querySelector('.ss-stars');
+    rate();
   }
   function earn(initial = false) {
     const before = medals;
@@ -496,21 +533,20 @@
       if (!initial) pending.push(i);
       added++;
     }
-    if (taps >= 1000) grant(0);
-    if (taps >= 10000) grant(1);
-    if (taps >= 50000) grant(2);
-    if (taps >= 100000) grant(3);
+    while (tier < tapRanks && taps >= awards[order[tier]][1]) grant(order[tier++]);
     if (attempts >= 10000 && hits * 10 >= attempts * 9) grant(4);
     if (ac >= 99) grant(5);
     if (initial || added) {
       if (!showing) displayPins();
       if (medals !== before) E();
     }
+    if (!showing && !added && !initial && tier && tier < tapRanks) rate();
     if (pending.length && !celebration && !showing) announce();
   }
   function announce() {
     const i = pending.shift(),
-      [name, goal] = awards[i];
+      name = awards[i][0],
+      goal = goalText(i);
     showing = true;
     for (const r of l) r.anim?.pause();
     const slot = instructions.querySelector('[data-pin="' + i + '"]');
@@ -913,7 +949,7 @@
     if (!countdown && aS.textContent !== rank()[0]) aS.textContent = rank()[0];
   }
   const cF = (b, a) => {
-    if (RM) return;
+    if (!shake) return;
     b.animate(
       [
         { transform: $1 },
@@ -1167,7 +1203,7 @@
     // Count physical inputs before scoring, including misses and celebration taps.
     cleared = false;
     taps++;
-    if (taps % 100 === 0 && ![1000, 10000, 50000, 100000].includes(taps))
+    if (taps % 100 === 0 && (tier === tapRanks || taps !== awards[order[tier]][1]))
       av.push({
         sp: G(compact.format(taps) + ' TAPS ★', gold(), 15),
         x: F / 2,
@@ -1190,7 +1226,7 @@
       showAccuracy(result === 'hit');
     }
     if (result === 'miss' || result === 'close') cJ(x, y, result === 'close');
-    if (medals !== 63 || pending.length) earn();
+    if (medals !== 1023 || pending.length) earn();
   }
   // On touchscreens the unused space around the ribbons is playable too.
   game.addEventListener(
@@ -1626,7 +1662,7 @@
   function resetProgress() {
     // Prevent queued saves or pagehide from restoring erased data.
     finishAward(true);
-    medals = 0;
+    medals = tier = 0;
     displayPins();
     claimed.length = 0;
     cleared = true;
