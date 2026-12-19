@@ -857,7 +857,7 @@
   align-items:center;
   justify-content:center;
   gap:4px;
-  padding:6px 8px;
+  padding:clamp(18px,3dvh,24px) 8px 6px;
   min-height:74px;
 }
 .ss-collection {
@@ -886,9 +886,10 @@
   content:'★★★★';
   position:absolute;
   inset:0;
-  color:var(--a);
+  color:#fff;
   clip-path:inset(0 calc(100% - var(--fill,0%)) 0 0);
 }
+[data-theme="light"] .ss-stars::after {color:var(--fg)}
 #game .ss-award {
   position:absolute;
   z-index:6;
