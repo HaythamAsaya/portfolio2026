@@ -826,11 +826,18 @@
   #game #star-sync { --floor: max(106px, 20px + 18dvh); }
 }
 
-/* Keep the blur on the page, separate from the moving top-layer game. */
+/* Blur the stationary sections independently so the game never shares their filter surface. */
 @supports selector(body:has(#game:modal)) {
-  body:has(#game:modal) {
+  body:has(#game:modal) > :is(.mast, footer),
+  body:has(#game:modal) > main > section {
     filter: blur(8px);
-    will-change: filter;
+  }
+  /* Avoid nested blur and a continuously rotating layer behind the dialog. */
+  body:has(#game:modal) #projects .play {
+    backdrop-filter: none;
+  }
+  body:has(#game:modal) .eyebrow .ic-mark {
+    animation: none;
   }
   #game:modal::backdrop {
     backdrop-filter: none;
