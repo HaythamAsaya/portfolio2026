@@ -774,6 +774,12 @@
     animation: none;
   }
 }
+@media (prefers-reduced-motion: reduce) and (pointer: fine) {
+  #star-sync.celebrating .ss-celebration strong {
+    animation: ss-rainbow 1.8s linear infinite;
+    animation-duration: 1.8s !important;
+  }
+}
 
 #star-sync .row {
   font-family: Inter, Arial, 'DejaVu Sans', sans-serif;
@@ -847,13 +853,42 @@
 /* Permanent medals sit outside the gameplay effects. */
 #game p.ss-pins {
   display:flex;
+  flex-direction:column;
   align-items:center;
   justify-content:center;
-  gap:clamp(4px,1vw,12px);
-  padding:12px 0;
+  gap:4px;
+  padding:6px 8px;
   min-height:74px;
 }
-.ss-pins svg {display:block;width:clamp(33px,10vw,44px)}
+.ss-collection {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:clamp(2px, .7vw, 9px);
+  width:100%;
+}
+.ss-collection > span {min-width:0; flex:0 1 clamp(32px, 9vw, 38px)}
+.ss-pins svg {display:block;width:100%}
+.ss-rating {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  font:600 11px/16px Inter,sans-serif;
+  letter-spacing:.03em;
+}
+.ss-stars {
+  position:relative;
+  font:14px/16px Arial,sans-serif;
+  letter-spacing:2px;
+  color:color-mix(in srgb,var(--fg) 25%,var(--panel));
+}
+.ss-stars::after {
+  content:'★★★★';
+  position:absolute;
+  inset:0;
+  color:var(--a);
+  clip-path:inset(0 calc(100% - var(--fill,0%)) 0 0);
+}
 #game .ss-award {
   position:absolute;
   z-index:6;
