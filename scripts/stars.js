@@ -53,7 +53,7 @@
     return c;
   };
   B.innerHTML =
-    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ss-loss" aria-hidden="true"></span><i></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ribbon-hint" id="ribbon-hint" aria-live="polite">★ Match the stars</div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
+    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ss-loss" aria-hidden="true"></span><i><span class="ss-glint"></span></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ribbon-hint" id="ribbon-hint" aria-live="polite">★ Match the stars</div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
   const cvs = B.querySelector('canvas.fx'),
     ctx = cvs.getContext('2d');
   const hud = B.querySelector('.hud'),
@@ -1093,10 +1093,23 @@
       queueSave();
     }
   }
-  let lossFlash;
+  let lossFlash, glint;
+  function shine() {
+    // Reuse a single transform animation, even on multi-pair hits.
+    if (!glint) {
+      glint = bar.firstElementChild.animate(
+        [{transform:'translateX(-100%)'}, {transform:'translateX(300%)'}],
+        {duration:320, easing:'ease-out'}
+      );
+    } else {
+      glint.currentTime = 0;
+      glint.play();
+    }
+  }
   function clearStreak() {
     if (A >= 5) delete meter.dataset.streak;
     A = 0;
+    glint?.cancel();
     lossFlash?.cancel();
   }
   function cJ(x, y, close) {
@@ -1261,6 +1274,7 @@
     if (b.some((p) => p.diff <= a * 0.38)) {
       A++;
       if (A === 5 || A === 10 || A === 20) meter.dataset.streak = A;
+      if (A >= 20) shine();
     }
     const normal = z <= 0 && !ao;
     let c = !1;
