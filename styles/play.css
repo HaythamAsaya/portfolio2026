@@ -931,3 +931,8 @@
   height: calc(var(--headroom) + var(--ribbon-end) + var(--floor, 100px));
 }
 #game > p { position: relative; z-index: 1; }
+
+.ss-stars.ss-full::after {
+  text-shadow:0 0 5px currentColor;
+  clip-path:none;
+}
