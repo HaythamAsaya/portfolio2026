@@ -201,20 +201,6 @@
   padding: 0;
   position: relative;
 }
-@keyframes phantomGlow {
-  0%,
-  100% {
-    filter: drop-shadow(0 0 5px #a99aff);
-  }
-  50% {
-    filter: drop-shadow(0 0 8px #00c2ff);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mq.phantom .row {
-    animation: none;
-  }
-}
 .hud .bdg {
   max-width: none;
   font-size: 10px;
@@ -246,11 +232,6 @@
   color: #ffdf65 !important;
   text-shadow: 0 0 15px #ffdf65;
 }
-.mq.phantom em:not(.special) {
-  text-shadow:
-    0 0 12px #00eaff,
-    0 0 20px #ff70c9;
-}
 .mq.meteor em:not(.special) {
   text-shadow: 0 0 18px #ffdf65;
 }
@@ -265,10 +246,6 @@
 .mq.phantom .row {
   animation: none;
   filter: none;
-}
-.mq.phantom em:not(.special) {
-  text-shadow: none !important;
-  color: #e7d4ff !important;
 }
 .mq.nova em:not(.special) {
   text-shadow: none !important;
@@ -384,9 +361,6 @@
 [data-theme='light'] #star-sync.meteor em:not(.special),
 [data-theme='light'] #star-sync.meteor .track span:after {
   color: #926000 !important;
-}
-[data-theme='light'] #star-sync.phantom em:not(.special) {
-  color: #7045a6 !important;
 }
 @media (max-width: 600px) {
   #star-sync .ss-meta {
@@ -632,9 +606,22 @@
   display: none;
   position: absolute;
   inset: 0;
-  color: #e7d4ff;
+  --pink:#ff67ca; --orange:#ff9548; --yellow:#ffe666;
+  --lime:#baff42; --cyan:#32ecff; --violet:#b398ff;
+  color:var(--pink);
 }
-[data-theme='light'] #star-sync .ss-ghosts { color: #7045a6; }
+[data-theme='light'] #star-sync .ss-ghosts {
+  --pink:#bd106b; --orange:#b54300; --yellow:#866000;
+  --lime:#387800; --cyan:#00738f; --violet:#6939c9;
+}
+@keyframes ss-phantom-colors {
+  0%,100% {color:var(--pink)}
+  16.67% {color:var(--orange)}
+  33.33% {color:var(--yellow)}
+  50% {color:var(--lime)}
+  66.67% {color:var(--cyan)}
+  83.33% {color:var(--violet)}
+}
 #star-sync .ss-ghosts b {
   position: absolute;
   top: 0;
@@ -643,10 +630,16 @@
   text-align: center;
   font: inherit;
 }
-#star-sync.phantom-ending .ss-grouped em { visibility: hidden; }
+/* Two grouped star rows share one colour rhythm. The original targets stay in place. */
+#star-sync.phantom .ss-grouped em { visibility:hidden }
+#star-sync.phantom .ss-ghosts {
+  display:block !important;
+  animation:ss-phantom-colors .84s step-end infinite;
+  animation-duration:.84s !important;
+}
 #star-sync.phantom-ending .ss-ghosts {
-  display: block !important;
-  animation: ss-fade 2.5s ease-out forwards;
+  animation:ss-phantom-colors .84s step-end infinite, ss-fade 2.5s ease-out forwards;
+  animation-duration:.84s,2.5s !important;
 }
 #star-sync.meteor-ending .track {
   animation: ss-fade 2s ease-out forwards;
@@ -955,10 +948,17 @@
 }
 #star-sync .meter[data-streak="5"] { box-shadow:0 0 8px #66ecff88 }
 #star-sync .meter[data-streak="10"] { box-shadow:0 0 10px #ffbf408f }
-#star-sync .meter[data-streak="10"] i {
-  background:linear-gradient(90deg,#eb8815,#ffce40,#fff3aa,#ffb521);
-}
-#star-sync .meter[data-streak="20"] { box-shadow:-3px 0 9px #22e8d878,3px 0 9px #fb5ad987 }
+#star-sync .meter[data-streak="10"] i { background:#ffc83d }
+#star-sync .meter[data-streak="20"] { box-shadow:0 0 12px #ffbf40ad }
 #star-sync .meter[data-streak="20"] i {
-  background:linear-gradient(90deg,#ff5577,#ffac39,#ffe567,#81ef54,#23e1eb,#748bff,#e065ff);
+  background:linear-gradient(180deg,#fff1a1,#ffdc45 45%,#ffb316);
+  overflow:hidden;
 }
+#star-sync .ss-glint {
+  display:none;
+  width:40%;
+  height:100%;
+  transform:translateX(-100%);
+  background:linear-gradient(108deg,transparent 10%,#fff 50%,transparent 90%);
+}
+#star-sync .meter[data-streak="20"] .ss-glint { display:block }
