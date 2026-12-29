@@ -130,7 +130,7 @@
     B.classList.toggle('nova', !!bt);
     B.classList.toggle('phantom', !!ao);
     B.classList.remove('phantom-ending');
-    if (!z && countdown) restoreRank();
+    if (!z && countdown) clearTimer();
     hud.classList.toggle('corrupted', p === 3);
     for (const r of l) {
       if (r.anim && r.anim.currentTime < r.dur * 2) r.anim.currentTime += r.dur * 10000;
@@ -138,17 +138,26 @@
     ag();
     D();
   }
-  // Reuse the rank slot for the last quarter of a power-up.
-  let countdown = '';
+  // Cache one text sprite per count, using the same renderer as PERFECT.
+  let countdown = 0, countdownText;
   function ending(kind, seconds) {
-    const label = (kind === 'meteor' ? 'METEOR' : 'PHANTOM') + ' · ' + Math.ceil(seconds);
-    if (countdown === label) return;
-    B.classList.add(kind + '-ending');
-    aS.textContent = countdown = label;
+    const n = Math.ceil(seconds);
+    if (countdown === n) return;
+    if (!countdown) {
+      B.classList.add(kind + '-ending');
+      for (const label of av) clearCentre(label);
+    }
+    countdown = n;
+    countdownText = G((kind === 'meteor' ? $4 : 'PHANTOM') + ' · ' + n,
+      kind === 'meteor' ? gold() : PAL()[3], 17);
   }
-  function restoreRank() {
-    countdown = '';
-    aS.textContent = rank()[0];
+  function clearCentre(label) {
+    if (Math.abs(label.x - F / 2) < 90 + label.sp.w / 2 && Math.abs(label.y - aN) < 25)
+      label.y = aN - 26;
+  }
+  function clearTimer() {
+    countdown = 0;
+    countdownText = null;
   }
   function aU(a) {
     if (celebration > 0) {
@@ -203,7 +212,7 @@
   function bd(a) {
     B.classList.toggle('meteor', a);
     B.classList.remove('meteor-ending');
-    if (!a && countdown) restoreRank();
+    if (!a && countdown) clearTimer();
     for (const r of l) r.stars = a ? r.allStars : r.baseStars;
     D();
   }
@@ -211,7 +220,7 @@
     ce = 0,
     S = ba,
     vis = ba,
-    medals = 0,
+    medals = 0, qualified = 0,
     taps = 0,
     attempts = 0,
     hits = 0,
@@ -231,6 +240,7 @@
     if (bj) {
       ac = Math.max(0, Math.min(999999, Math.floor(Number(bj.cycle) || 0)));
       medals = bj.medals & 1023;
+      qualified = bj.qualified & 48;
       if (Number.isSafeInteger(bj.taps) && bj.taps > 0) taps = bj.taps;
       if (
         Number.isSafeInteger(bj.attempts) &&
@@ -264,7 +274,7 @@
     try {
       localStorage.setItem(
         cA,
-        JSON.stringify({ cycle: ac, score: T, prog: ay, taps, attempts, hits, mastery, medals }),
+        JSON.stringify({ cycle: ac, score: T, prog: ay, taps, attempts, hits, mastery, medals, qualified }),
       );
     } catch (_) {}
   }
@@ -482,15 +492,21 @@
     return typeof goal === 'number' ? goal.toLocaleString('en-US') + ' taps' : goal;
   };
   let tier = 0, stars, lastFill = -1;
+  // Both the display and the unlock use this one value. Never round up.
+  function progress() {
+    if (tier === tapRanks) return 1000;
+    const start = tier ? awards[order[tier - 1]][1] : 0;
+    const end = awards[order[tier]][1];
+    return Math.max(0, Math.min(1000, Math.floor(1000 * (taps - start) / (end - start))));
+  }
   function rate() {
-    if (!stars) return;
-    const start = awards[order[tier - 1]][1];
-    const fill = tier === tapRanks ? 1000 :
-      Math.floor(1000 * (taps - start) / (awards[order[tier]][1] - start));
-    if (fill === lastFill) return;
-    lastFill = fill;
-    stars.style.setProperty('--fill', fill / 10 + '%');
-    stars.setAttribute('aria-valuenow', String(fill / 10));
+    const fill = showing ? 1000 : progress();
+    if (fill !== lastFill) {
+      lastFill = fill;
+      stars.style.setProperty('--fill', fill / 10 + '%');
+      stars.setAttribute('aria-valuenow', String(fill / 10));
+    }
+    return fill;
   }
   const instructions = game.querySelector('p');
   const hint = 'Tap or press Space when two stars line up.';
@@ -501,53 +517,56 @@
   reveal.hidden = true;
   game.append(reveal);
   let showing = false,
+    glowTimer,
     finishTimer,
     flight;
   const pending = [];
   function displayPins() {
-    stars = null;
     lastFill = -1;
-    instructions.classList.toggle('ss-pins', !!medals);
-    if (!medals) {
-      instructions.textContent = hint;
-      return;
-    }
-    const pins = order.filter(i => medals & (1 << i)).map(i => {
+    instructions.classList.add('ss-pins');
+    const pins = order.filter(i => (medals & (1 << i)) && !pending.includes(i)).map(i => {
       const label = awards[i][0] + ' · ' + goalText(i);
       return `<span role="img" aria-label="${label}" title="${label}" data-pin="${i}">${pin(i, 'pin' + i)}</span>`;
     }).join('');
-    instructions.innerHTML = '<span class="ss-collection">' + pins + '</span>';
-    if (!tier) return;
-    const name = awards[order[tier - 1]][0];
-    instructions.insertAdjacentHTML('beforeend',
-      `<span class="ss-rating">${name}<span class="ss-stars" role="progressbar" aria-label="${name} mastery">★★★★</span></span>`);
+    const name = tier ? awards[order[tier - 1]][0] : '';
+    instructions.innerHTML = (pins ? '<span class="ss-collection">' + pins + '</span>' : hint) +
+      `<span class="ss-rating">${name}<span class="ss-stars" role="progressbar" aria-label="Tap progress">★★★★</span></span>`;
     stars = instructions.querySelector('.ss-stars');
     rate();
   }
-  function earn(initial = false) {
-    const before = medals;
-    let added = 0;
-    function grant(i) {
-      if (medals & (1 << i)) return;
-      medals |= 1 << i;
-      if (!initial) pending.push(i);
-      added++;
-    }
-    while (tier < tapRanks && taps >= awards[order[tier]][1]) grant(order[tier++]);
-    if (attempts >= 10000 && hits * 10 >= attempts * 9) grant(4);
-    if (ac >= 99) grant(5);
-    if (initial || added) {
-      if (!showing) displayPins();
-      if (medals !== before) E();
-    }
-    if (!showing && !added && !initial && tier && tier < tapRanks) rate();
-    if (pending.length && !celebration && !showing) announce();
+  function earn() {
+    // Qualifying for a special medal is permanent, even if accuracy later dips.
+    const before = qualified;
+    if (attempts >= 10000 && hits * 10 >= attempts * 9) qualified |= 16;
+    if (ac >= 99) qualified |= 32;
+    if (before !== qualified) E();
+    if (showing || glowTimer || finishTimer || !game.open) return;
+    if (rate() !== 1000 || celebration || document.hidden) return;
+    if (tier === tapRanks && !(qualified & ~medals)) return;
+    stars.classList.add('ss-full');
+    // Keep the award locked until the completed bar has actually been painted.
+    glowTimer = requestAnimationFrame(() => {
+      glowTimer = null;
+      if (!game.open || document.hidden) return;
+      finishTimer = setTimeout(unlock, 550);
+    });
+  }
+  function unlock() {
+    finishTimer = null;
+    stars.classList.remove('ss-full');
+    if (!game.open || document.hidden || celebration || progress() !== 1000) return;
+    if (tier < tapRanks) pending.push(order[tier++]);
+    for (const i of [4, 5]) if ((qualified & ~medals) & (1 << i)) pending.push(i);
+    for (const i of pending) medals |= 1 << i;
+    E();
+    announce();
   }
   function announce() {
     const i = pending.shift(),
       name = awards[i][0],
       goal = goalText(i);
     showing = true;
+    displayPins();
     for (const r of l) r.anim?.pause();
     const slot = instructions.querySelector('[data-pin="' + i + '"]');
     slot.style.visibility = 'hidden';
@@ -576,21 +595,35 @@
     finishTimer = setTimeout(() => finishAward(false), 1950);
   }
   function finishAward(cancel) {
-    if (cancel) pending.length = 0;
-    if (!showing) return;
     clearTimeout(finishTimer);
+    finishTimer = null;
+    if (cancel) {
+      cancelAnimationFrame(glowTimer);
+      glowTimer = null;
+      stars.classList.remove('ss-full');
+      pending.length = 0;
+    }
+    if (!showing) return;
     flight?.cancel();
     reveal.hidden = true;
     reveal.replaceChildren();
     B.classList.remove('awarding');
     showing = false;
-    displayPins();
     if (pending.length) return announce();
+    displayPins();
     if (ar && game.open) for (const r of l) r.anim?.play();
     cu();
+    if (!cancel) earn();
   }
   game.addEventListener('close', () => finishAward(true));
-  earn(true);
+  // Restore ranks from earned medals. A full but interrupted bar must still glow.
+  for (let i = 0; i < tapRanks; i++) if (medals & (1 << order[i])) tier = i + 1;
+  for (let i = 0; i < tier; i++) medals |= 1 << order[i];
+  displayPins();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && !showing) finishAward(true);
+    else if (!document.hidden && game.open) earn();
+  });
 
   const l = [0, 1].map((k) => {
     const b = document.createElement('div');
@@ -946,7 +979,7 @@
     bar.style.transform = `scaleX(${(ay / bB).toFixed(4)})`;
     meter.setAttribute('aria-valuenow', Math.floor(ay));
     level.textContent = ac + 1;
-    if (!countdown && aS.textContent !== rank()[0]) aS.textContent = rank()[0];
+    if (aS.textContent !== rank()[0]) aS.textContent = rank()[0];
   }
   const cF = (b, a) => {
     if (!shake) return;
@@ -1226,7 +1259,7 @@
       showAccuracy(result === 'hit');
     }
     if (result === 'miss' || result === 'close') cJ(x, y, result === 'close');
-    if (medals !== 1023 || pending.length) earn();
+    if (medals !== 1023) earn();
   }
   // On touchscreens the unused space around the ribbons is playable too.
   game.addEventListener(
@@ -1255,6 +1288,7 @@
     if (game.open) {
       B.focus({ preventScroll: true });
       if (!l[0].anim) U();
+      earn();
     }
   }
   new MutationObserver(focusGame).observe(game, { attributes: true, attributeFilter: ['open'] });
@@ -1471,7 +1505,7 @@
     const D = BP.best < M,
       O = glow > 0 && q > 0.6 && A >= 2;
     const transient = aF.length || am.length || av.length || Z > 0 || f < aL;
-    if (!D && !O && !transient) {
+    if (!D && !O && !transient && !countdown) {
       if (cq) {
         clearEffects();
         cq = !1;
@@ -1606,6 +1640,7 @@
     ctx.globalCompositeOperation = $6;
     for (let i = av.length - 1; i >= 0; i--) {
       const m = av[i];
+      if (countdown && m.t <= 0) clearCentre(m);
       m.t += o;
       if (m.t < 0) continue;
       const p = m.t / m.dur;
@@ -1617,6 +1652,13 @@
       ctx.globalAlpha = 1 - p * p;
       ctx.setTransform(k * sx, 0, 0, k * sy, m.x * sx, (m.y + headroom - p * 34) * sy);
       ctx.drawImage(m.sp.cv, -m.sp.w / 2, -m.sp.h / 2, m.sp.w, m.sp.h);
+    }
+    if (countdownText && !celebration) {
+      const { cv, w, h } = countdownText;
+      const scale = Math.min(1, (F - 12) / w);
+      ctx.globalAlpha = 1;
+      ctx.setTransform(scale * sx, 0, 0, scale * sy, F * sx / 2, (aN + headroom) * sy);
+      ctx.drawImage(cv, -w / 2, -h / 2, w, h);
     }
     ctx.setTransform(sx, 0, 0, sy, 0, headroom * sy);
     ctx.globalAlpha = 1;
@@ -1662,14 +1704,14 @@
   function resetProgress() {
     // Prevent queued saves or pagehide from restoring erased data.
     finishAward(true);
-    medals = tier = 0;
-    displayPins();
+    medals = qualified = tier = 0;
     claimed.length = 0;
     cleared = true;
     H.clear();
     attempts = hits = mastery = 0;
     showAccuracy();
     taps = T = bD = A = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
+    displayPins();
     z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
     reverseFlip = false;
     aw = 1;
@@ -1684,7 +1726,8 @@
     B.classList.remove('celebrating');
     aJ(0);
     bd(false);
-    restoreRank();
+    clearTimer();
+    aS.textContent = rank()[0];
     showTaps(false);
     X();
     cu();
