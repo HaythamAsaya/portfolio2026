@@ -139,24 +139,28 @@
     D();
   }
   // Cache one text sprite per count, using the same renderer as PERFECT.
-  let countdown = 0, countdownText;
+  let countdown = 0, countdownText, fading = false;
   function ending(kind, seconds) {
     const n = Math.ceil(seconds);
+    // Keep the original star fade windows independent of the three beats.
+    if (!fading && seconds <= (kind === 'meteor' ? 2 : 2.5)) {
+      B.classList.add(kind + '-ending');
+      fading = true;
+    }
     if (countdown === n) return;
     if (!countdown) {
-      B.classList.add(kind + '-ending');
       for (const label of av) clearCentre(label);
     }
     countdown = n;
-    countdownText = G((kind === 'meteor' ? $4 : 'PHANTOM') + ' · ' + n,
-      kind === 'meteor' ? gold() : PAL()[3], 17);
+    countdownText = G(String(n), kind === 'meteor' ? gold() : (V() ? '#7045a6' : '#e7d4ff'), 22);
   }
   function clearCentre(label) {
-    if (Math.abs(label.x - F / 2) < 90 + label.sp.w / 2 && Math.abs(label.y - aN) < 25)
+    if (Math.abs(label.x - F / 2) < 18 + label.sp.w / 2 && Math.abs(label.y - aN) < 25)
       label.y = aN - 26;
   }
   function clearTimer() {
     countdown = 0;
+    fading = false;
     countdownText = null;
   }
   function aU(a) {
@@ -172,7 +176,7 @@
     bu(a);
     if (ab > 0) {
       ab -= a;
-      if (ao && ab <= 2.5 && ab > 0) ending('phantom', ab);
+      if (ao && ab <= 3 && ab > 0) ending('phantom', ab);
       if (ab <= 0) aJ(0);
     }
     if (M === 3) {
@@ -194,7 +198,7 @@
     }
     if (z > 0) {
       z -= a;
-      if (z <= 2 && z > 0) ending('meteor', z);
+      if (z <= 3 && z > 0) ending('meteor', z);
       if (z <= 0) {
         z = 0;
         meteorCooldown = 25;
@@ -306,7 +310,28 @@
     y1 = 0,
     aN = 0;
   const V = () => document.documentElement.dataset.theme === 'light';
-  const PAL = () => (V() ? cd : cc);
+  // Choose once per ascension. Never consume a gameplay random draw.
+  const skies = [
+    [cc, cd],
+    [['#c3a2ff','#9281ff','#ebdfff','#aabfff'], ['#7045a6','#5745b4','#764587','#38589f']],
+    [['#ffbd55','#ff8552','#ffde86','#ff9678'], ['#985400','#a03910','#825800','#ad4130']],
+    [['#52f0d2','#54cbff','#8dffbb','#83e7ff'], ['#007562','#006fa6','#247045','#126887']],
+    [['#ff79bd','#ff9991','#f09bff','#ff609c'], ['#b42770','#a63c3c','#932aa3','#ae2653']],
+    [['#ffffff','#b8c5df','#e3edf8','#a7b3cd'], ['#222636','#475974','#344052','#384e65']],
+    [['#ffdf76','#64f9eb','#ffa3e4','#bfafff'], ['#916000','#007268','#af247e','#6349a4']],
+  ];
+  let sky, pitch;
+  const PAL = () => sky[V() ? 1 : 0];
+  function setSky() {
+    // Change the order each cycle. Rare prismatic ribbons alternate star colours.
+    const cycle = Math.floor(ac / 6);
+    const rare = (ac + 1) % 13 === 0;
+    sky = skies[rare ? 6 : (ac + 2 * cycle + Math.floor(cycle / 3)) % 6];
+    pitch = rare ? 1.25 : [1, 0.944, 1.122, 1.059, 0.891, 1.189, 0.841][ac % 7];
+    B.classList.toggle('prismatic', rare);
+    for (let i = 0; i < 4; i++) B.style.setProperty('--star' + i, PAL()[i]);
+  }
+  setSky();
   const lightModes = ['#3a5f0b', '#a14a00', '#5940b0', '#b51e40', '#926000', '#7045a6', '#00628a'];
   const modeColor = (n) => (V() ? lightModes[n] : I[n].color);
   const specialColor = (d) =>
@@ -437,7 +462,7 @@
         aW(a, 'triangle', 140, t, 0.032, 0.17).frequency.exponentialRampToValueAtTime(98, t + 0.15);
         return;
       }
-      const f = bg[Math.min(b, bg.length - 1)];
+      const f = pitch * bg[Math.min(b, bg.length - 1)];
       aW(a, 'sine', f, t, 0.055, 0.22);
       if (d) aW(a, 'sine', f * 2, t, 0.022, 0.3);
     } catch (_) {}
@@ -682,7 +707,7 @@
     if (!ar || showing) r.anim.pause();
   }
   let headroom = 0, canvasHeight = 0, previousBand = 0;
-  // Only the glow pass stays within a narrow band. Clear the previous frame's
+  // Only the alignment pass stays within a narrow band. Clear the previous frame's
   // whole surface after a burst, a label, a resize or a full-screen flash.
   function clearEffects(nextBand = 0) {
     if (previousBand) {
@@ -1080,8 +1105,8 @@
     try {
       const t = a.currentTime;
       [0, 2, 4, 5, 7].forEach((n, i) => {
-        aW(a, 'sine', bg[n], t + i * 0.09, 0.06, 0.5);
-        aW(a, 'sine', bg[n] * 2, t + i * 0.09, 0.02, 0.6);
+        aW(a, 'sine', pitch * bg[n], t + i * 0.09, 0.06, 0.5);
+        aW(a, 'sine', pitch * bg[n] * 2, t + i * 0.09, 0.02, 0.6);
       });
     } catch (_) {}
   }
@@ -1129,6 +1154,7 @@
     if (b) dispatchEvent(new Event('starsync'));
     const previous = rank()[0];
     ac++;
+    setSky();
     aJ(0);
     if (z > 0) {
       z = 0;
@@ -1223,6 +1249,7 @@
     return 'hit';
   }
   new MutationObserver(() => {
+    setSky();
     if (on) D();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   function bW() {
@@ -1491,8 +1518,6 @@
       E = L ? $6 : 'lighter',
       f = performance.now(),
       g = L ? 0.55 : 1;
-    const remaining = ao ? ab / 2.5 : z > 0 ? z / 2 : 1;
-    const glow = (aG ? 0.5 : 1) * Math.max(0, Math.min(1, remaining * 1.8 - 0.8));
     aC();
     const G = l[0].x,
       H = l[1].x,
@@ -1502,10 +1527,9 @@
       C = l[1].y + l[1].center;
     releasePairs(j);
     bS(G, H);
-    const D = BP.best < M,
-      O = glow > 0 && q > 0.6 && A >= 2;
+    const D = BP.best < M;
     const transient = aF.length || am.length || av.length || Z > 0 || f < aL;
-    if (!D && !O && !transient && !countdown) {
+    if (!D && !transient && !countdown) {
       if (cq) {
         clearEffects();
         cq = !1;
@@ -1522,26 +1546,8 @@
       ctx.drawImage(aj(ad), aK - R, aN - R, R * 2, R * 2);
       Z -= o * 3.2;
     }
-    if (O) {
-      const e = fs * 0.85,
-        S = Math.min(0.5, 0.14 + A * 0.02) * g,
-        T = aj(n);
-      ctx.globalAlpha = S * glow;
-      for (let k = 0; k < 2; k++) {
-        const r = l[k],
-          U = k ? H : G,
-          W = k ? C : B;
-        for (let i = 0; i < r.stars.length; i++) {
-          const J = U + r.stars[i];
-          if (J >= F + e) break;
-          if (J > -e) ctx.drawImage(T, J - e, W - e, e * 2, e * 2);
-        }
-      }
-    }
     if (D) {
-      const k = 1 - BP.best / M,
-        u = fs * (0.7 + k * 0.6) * (aG ? 0.8 : 1),
-        P = aj(n);
+      const k = 1 - BP.best / M;
       ctx.globalAlpha = k * 0.75 * g;
       ctx.strokeStyle = n;
       ctx.lineWidth = 1 + k * 2.5;
@@ -1551,11 +1557,6 @@
       ctx.lineTo(BP.d, l[1].y + l[1].top);
       ctx.stroke();
       ctx.lineCap = 'butt';
-      if (glow) {
-        ctx.globalAlpha = k * g * glow;
-        ctx.drawImage(P, BP.a - u, B - u, u * 2, u * 2);
-        ctx.drawImage(P, BP.d - u, C - u, u * 2, u * 2);
-      }
       if (BP.best <= j) {
         const p = (f % 520) / 520;
         ctx.globalAlpha = (1 - p) * 0.8 * g;
@@ -1576,12 +1577,6 @@
         ctx.moveTo(p.a, l[0].y + l[0].bottom);
         ctx.lineTo(p.d, l[1].y + l[1].top);
         ctx.stroke();
-        if (!glow) continue;
-        ctx.globalAlpha *= glow;
-        const v = fs * (aG ? 0.68 : 0.85),
-          Q = aj(c);
-        ctx.drawImage(Q, p.a - v, B - v, v * 2, v * 2);
-        ctx.drawImage(Q, p.d - v, C - v, v * 2, v * 2);
       }
     }
     for (let i = aF.length - 1; i >= 0; i--) {
@@ -1655,8 +1650,9 @@
     }
     if (countdownText && !celebration) {
       const { cv, w, h } = countdownText;
-      const scale = Math.min(1, (F - 12) / w);
-      ctx.globalAlpha = 1;
+      const beat = countdown - (z > 0 ? z : ab);
+      const scale = 1 + 0.22 * Math.max(0, 1 - beat * 4);
+      ctx.globalAlpha = Math.min(1, (1 - beat) * 4);
       ctx.setTransform(scale * sx, 0, 0, scale * sy, F * sx / 2, (aN + headroom) * sy);
       ctx.drawImage(cv, -w / 2, -h / 2, w, h);
     }
@@ -1719,6 +1715,7 @@
     aI = 4;
     u = 0;
     aT = 20 + Math.floor(Math.random() * 12);
+    setSky();
     vis = S = ba;
     aF.length = am.length = av.length = 0;
     pd.fill(0);
