@@ -57,7 +57,7 @@
 }
 .mq em {
   font-style: normal;
-  color: var(--a);
+  color: var(--star0, var(--a));
   display: inline-block;
 }
 .mq em i {
@@ -825,7 +825,12 @@
   font-variant-numeric: tabular-nums;
 }
 @media (pointer: fine) and (min-width: 601px) {
-  #game #star-sync { padding-top: clamp(24px, 6dvh, 68px); }
+  #game #star-sync { padding-top: 18px; }
+  #game #star-sync.on .hud { top:calc(var(--ribbon-end, 180px) + 24px); }
+  #game .ss-collection > span { flex-basis:52px; }
+  #game .ss-rating { font-size:14px; line-height:20px; gap:11px; }
+  #game .ss-stars { font-size:18px; line-height:20px; }
+  #game p.ss-pins { gap:6px; }
   #game #star-sync { --floor: clamp(120px, 19dvh, 190px); }
 }
 @media (pointer: coarse), (max-width: 600px) {
@@ -936,3 +941,8 @@
   text-shadow:0 0 5px currentColor;
   clip-path:none;
 }
+
+/* No extra elements: vary the existing glyphs only outside power-ups. */
+.prismatic:not(.meteor):not(.phantom):not(.nova) .r0 em:nth-of-type(even) {color:var(--star1)}
+.prismatic:not(.meteor):not(.phantom):not(.nova) .r1 em:nth-of-type(odd) {color:var(--star2)}
+.prismatic:not(.meteor):not(.phantom):not(.nova) .r1 em:nth-of-type(even) {color:var(--star3)}
