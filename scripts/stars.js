@@ -24,7 +24,6 @@
     cP = 215 * K,
     cn = 9;
   const bB = 100,
-    aH = 1,
     bb = 0.5,
     br = 3;
   const aQ = [$8, 'var(--y0)', 'var(--p)', 'var(--vg)'];
@@ -54,7 +53,7 @@
     return c;
   };
   B.innerHTML =
-    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ribbon-hint" id="ribbon-hint" aria-live="polite">★ Match the stars</div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
+    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ss-loss" aria-hidden="true"></span><i></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ribbon-hint" id="ribbon-hint" aria-live="polite">★ Match the stars</div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
   const cvs = B.querySelector('canvas.fx'),
     ctx = cvs.getContext('2d');
   const hud = B.querySelector('.hud'),
@@ -63,6 +62,7 @@
     aS = hud.querySelector('.bdg'),
     bE = B.querySelector('#ribbon-hint'),
     meter = hud.querySelector('.meter'),
+    loss = meter.firstElementChild,
     level = hud.querySelector('.ss-level');
   aS.textContent = aq();
   const I = [
@@ -98,10 +98,20 @@
   const co = ['★', 'ϟ', '☆', '✖', '✷', '✵', '⇄'];
   let O = 'core',
     u = 0;
+  // Draw without replacement. Exclude the last offer across bag boundaries.
+  const powers = [1, 2, 3, 4, 5, 6, 'mystery', 'purity'];
+  let remaining = 0;
   function af() {
-    const c = O === 'core' ? aw : O;
-    const b = [1, 2, 3, 4, 5, 6, 'mystery', 'purity'].filter((v) => v !== c);
-    const a = b[Math.floor(Math.random() * b.length)];
+    if (!remaining) {
+      remaining = powers.length;
+      const last = powers.indexOf(O === 'core' ? aw : O);
+      [powers[0], powers[last]] = [powers[last], powers[0]];
+    }
+    const start = remaining === powers.length ? 1 : 0;
+    const i = start + Math.floor(Math.random() * (remaining - start));
+    const a = powers[i];
+    powers[i] = powers[--remaining];
+    powers[remaining] = a;
     O = typeof a === 'number' ? 'core' : a;
     if (O === 'core') aw = a;
     aI = bs + 4;
@@ -155,8 +165,8 @@
     countdownText = G(String(n), kind === 'meteor' ? gold() : (V() ? '#7045a6' : '#e7d4ff'), 22);
   }
   function clearCentre(label) {
-    if (Math.abs(label.x - F / 2) < 18 + label.sp.w / 2 && Math.abs(label.y - aN) < 25)
-      label.y = aN - 26;
+    if (Math.abs(label.x - F / 2) < (18 + label.sp.w / 2) * labelScale && Math.abs(label.y - aN) < 25 * labelScale)
+      label.y = aN - 26 * labelScale;
   }
   function clearTimer() {
     countdown = 0;
@@ -238,11 +248,13 @@
     raf = 0,
     bJ = null;
   const cA = 'starsync_ascension_v1';
-  let ac = 0;
+  let ac = 0, skyId = 0, tone = 0;
   try {
     const bj = JSON.parse(localStorage.getItem(cA) || 'null');
     if (bj) {
       ac = Math.max(0, Math.min(999999, Math.floor(Number(bj.cycle) || 0)));
+      skyId = Number.isInteger(bj.skyId) && bj.skyId >= 0 && bj.skyId <= 6 ? bj.skyId : ac % 6;
+      tone = Number.isInteger(bj.tone) && bj.tone >= 0 && bj.tone <= 6 ? bj.tone : ac % 7;
       medals = bj.medals & 1023;
       qualified = bj.qualified & 48;
       if (Number.isSafeInteger(bj.taps) && bj.taps > 0) taps = bj.taps;
@@ -278,7 +290,7 @@
     try {
       localStorage.setItem(
         cA,
-        JSON.stringify({ cycle: ac, score: T, prog: ay, taps, attempts, hits, mastery, medals, qualified }),
+        JSON.stringify({ cycle: ac, skyId, tone, score: T, prog: ay, taps, attempts, hits, mastery, medals, qualified }),
       );
     } catch (_) {}
   }
@@ -297,6 +309,7 @@
     aK = 0,
     aL = 0,
     pn = 0;
+  let labelScale = 1;
   let F = 0,
     aB = 0,
     aM = 0,
@@ -310,7 +323,7 @@
     y1 = 0,
     aN = 0;
   const V = () => document.documentElement.dataset.theme === 'light';
-  // Choose once per ascension. Never consume a gameplay random draw.
+  // Save the look and sound of this ascension across reloads.
   const skies = [
     [cc, cd],
     [['#c3a2ff','#9281ff','#ebdfff','#aabfff'], ['#7045a6','#5745b4','#764587','#38589f']],
@@ -321,15 +334,20 @@
     [['#ffdf76','#64f9eb','#ffa3e4','#bfafff'], ['#916000','#007268','#af247e','#6349a4']],
   ];
   let sky, pitch;
-  const PAL = () => sky[V() ? 1 : 0];
+  const PAL = () => (ao ? skies[0] : sky)[V() ? 1 : 0];
+  function nextSky() {
+    // No adjacent repeats. A rare sky can follow any regular one.
+    skyId = skyId === 6 ? Math.floor(Math.random() * 6)
+      : Math.random() < 1 / 12 ? 6 : (skyId + 1 + Math.floor(Math.random() * 5)) % 6;
+    tone = (tone + 1 + Math.floor(Math.random() * 6)) % 7;
+    setSky();
+  }
   function setSky() {
-    // Change the order each cycle. Rare prismatic ribbons alternate star colours.
-    const cycle = Math.floor(ac / 6);
-    const rare = (ac + 1) % 13 === 0;
-    sky = skies[rare ? 6 : (ac + 2 * cycle + Math.floor(cycle / 3)) % 6];
-    pitch = rare ? 1.25 : [1, 0.944, 1.122, 1.059, 0.891, 1.189, 0.841][ac % 7];
+    const rare = skyId === 6;
+    sky = skies[skyId];
+    pitch = rare ? 1.25 : [1, 0.944, 1.122, 1.059, 0.891, 1.189, 0.841][tone];
     B.classList.toggle('prismatic', rare);
-    for (let i = 0; i < 4; i++) B.style.setProperty('--star' + i, PAL()[i]);
+    for (let i = 0; i < 4; i++) B.style.setProperty('--star' + i, sky[V() ? 1 : 0][i]);
   }
   setSky();
   const lightModes = ['#3a5f0b', '#a14a00', '#5940b0', '#b51e40', '#926000', '#7045a6', '#00628a'];
@@ -722,6 +740,8 @@
     const d = l.map(bP);
     for (const r of l) r.anim?.cancel();
     F = B.clientWidth;
+    // Scale the existing high-resolution sprites, without expanding the cache.
+    labelScale = aG || F <= 600 ? 1 : Math.min(1.6, 1 + (F - 600) / 1000);
     const last = l[1].row,
       first = l[0].row;
     B.style.setProperty('--ribbon-end', last.offsetTop + last.offsetHeight + 'px');
@@ -951,7 +971,8 @@
     const a = ay;
     const amount = Math.min(d * I[M].gain, z > 0 ? Math.max(0, 2 - tapProgress) : Infinity);
     tapProgress += amount;
-    ay = Math.min(bB, ay + (amount * 100) / target());
+    ay += (amount * 100) / target();
+    if (ay >= bB - 1e-9) ay = bB; // Avoid one extra tap from percentage rounding.
     S = Q();
     let r = null;
     for (const b of bC)
@@ -1043,15 +1064,16 @@
       const p = c === 'core' ? aw : c === 'purity' ? 0 : 1 + Math.floor(Math.random() * 6);
       aJ(p);
       af();
-      av.push({ sp: G(I[p].name.toUpperCase(), modeColor(p), 19), x: ah(x), y: y - 35, t: 0, dur: 1.3 });
+      av.push({ sp: G(I[p].name.toUpperCase(), modeColor(p), 19), x: ah(x), y: y - 35 * labelScale, t: 0, dur: 1.3 });
     }
 
     const d = (bt ? 2 : 1) * (z > 0 ? 2 : 1);
     const g = f <= b * 0.38;
     if (g) {
       hud.style.setProperty($3, aQ[Math.floor(A / 3) % 4]);
-      T += Math.round((1 + ((A / 5) | 0)) * I[M].gain) * d;
-      const a = cE(aH);
+      const multiplier = 1 + Math.floor(A / 5);
+      T += Math.round(multiplier * I[M].gain) * d;
+      const a = cE(Math.min(3, multiplier));
       const h =
         a && a.isNew
           ? `NEW ${a.label}! +${T - e}`
@@ -1071,12 +1093,26 @@
       queueSave();
     }
   }
+  let lossFlash;
+  function clearStreak() {
+    if (A >= 5) delete meter.dataset.streak;
+    A = 0;
+    lossFlash?.cancel();
+  }
   function cJ(x, y, close) {
     if (ao > 0) {
       ai(x, y, 'PROTECTED', PAL()[Math.floor(Math.random() * 4)], !1, !1);
       return;
     }
-    A = 0;
+    clearStreak();
+    // Flash the track, then leave the lost segment behind the receding fill.
+    const previous = 'scaleX(' + ay / bB + ')';
+    lossFlash = loss.animate([
+      { opacity: 0.8, transform: 'scaleX(1)' },
+      { opacity: 1, transform: previous, offset: 0.2 },
+      { opacity: 1, transform: previous, offset: 0.58 },
+      { opacity: 0, transform: previous }
+    ], 580);
     hud.style.setProperty($3, modeColor(M));
     ay = Math.max(0, ay - (br * 100) / target());
     S = Q();
@@ -1154,7 +1190,7 @@
     if (b) dispatchEvent(new Event('starsync'));
     const previous = rank()[0];
     ac++;
-    setSky();
+    nextSky();
     aJ(0);
     if (z > 0) {
       z = 0;
@@ -1164,7 +1200,7 @@
     af();
     ay = 0;
     S = Q();
-    A = 0;
+    clearStreak();
     E();
     X();
     const next = rank()[0],
@@ -1222,7 +1258,10 @@
     }
     tapProgress = 0;
     for (const p of b) claimed.push({ top: slot(l[0], p.i), bottom: slot(l[1], p.j), radius: a });
-    if (b.some((p) => p.diff <= a * 0.38)) A++;
+    if (b.some((p) => p.diff <= a * 0.38)) {
+      A++;
+      if (A === 5 || A === 10 || A === 20) meter.dataset.streak = A;
+    }
     const normal = z <= 0 && !ao;
     let c = !1;
     for (const p of b) {
@@ -1236,7 +1275,7 @@
       meteorTaps = 0;
       aT = 45 + Math.floor(Math.random() * 31);
       bd(!0);
-      av.push({ sp: G($4, gold(), 22), x: ah(b[0].x), y: aN - 45, t: 0, dur: 2 });
+      av.push({ sp: G($4, gold(), 22), x: ah(b[0].x), y: aN - 45 * labelScale, t: 0, dur: 2 });
       bo();
     }
     X();
@@ -1267,7 +1306,7 @@
       av.push({
         sp: G(compact.format(taps) + ' TAPS ★', gold(), 15),
         x: F / 2,
-        y: aN - 20,
+        y: aN - 20 * labelScale,
         t: -0.25,
         dur: 1,
       });
@@ -1279,8 +1318,8 @@
       return;
     }
     const result = bU();
-    // Count each judged input once, including protected misses and multi-star hits.
-    if (result !== 'cool' && result !== 'repeat') {
+    // One judgement per tap. Phantom shields accuracy as well as progress.
+    if (result === 'hit' || (!ao && (result === 'miss' || result === 'close'))) {
       attempts++;
       if (result === 'hit') hits++;
       showAccuracy(result === 'hit');
@@ -1645,13 +1684,16 @@
       }
       const k = p < 0.18 ? 0.6 + (p / 0.18) * 0.55 : 1.15 - Math.min(0.15, (p - 0.18) * 0.4);
       ctx.globalAlpha = 1 - p * p;
-      ctx.setTransform(k * sx, 0, 0, k * sy, m.x * sx, (m.y + headroom - p * 34) * sy);
+      const size = k * labelScale;
+      const margin = m.sp.w * labelScale * 0.575;
+      const x = labelScale === 1 ? m.x : Math.max(margin, Math.min(F - margin, m.x));
+      ctx.setTransform(size * sx, 0, 0, size * sy, x * sx, (m.y + headroom - p * 34) * sy);
       ctx.drawImage(m.sp.cv, -m.sp.w / 2, -m.sp.h / 2, m.sp.w, m.sp.h);
     }
     if (countdownText && !celebration) {
       const { cv, w, h } = countdownText;
       const beat = countdown - (z > 0 ? z : ab);
-      const scale = 1 + 0.22 * Math.max(0, 1 - beat * 4);
+      const scale = labelScale * (1 + 0.22 * Math.max(0, 1 - beat * 4));
       ctx.globalAlpha = Math.min(1, (1 - beat) * 4);
       ctx.setTransform(scale * sx, 0, 0, scale * sy, F * sx / 2, (aN + headroom) * sy);
       ctx.drawImage(cv, -w / 2, -h / 2, w, h);
@@ -1706,10 +1748,12 @@
     H.clear();
     attempts = hits = mastery = 0;
     showAccuracy();
-    taps = T = bD = A = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
+    clearStreak();
+    taps = T = bD = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
     displayPins();
     z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
     reverseFlip = false;
+    remaining = skyId = tone = 0;
     aw = 1;
     O = 'core';
     aI = 4;
