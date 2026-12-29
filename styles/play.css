@@ -946,3 +946,19 @@
 .prismatic:not(.meteor):not(.phantom):not(.nova) .r0 em:nth-of-type(even) {color:var(--star1)}
 .prismatic:not(.meteor):not(.phantom):not(.nova) .r1 em:nth-of-type(odd) {color:var(--star2)}
 .prismatic:not(.meteor):not(.phantom):not(.nova) .r1 em:nth-of-type(even) {color:var(--star3)}
+
+/* Only change the meter paint at streak milestones. */
+#star-sync .meter { position:relative }
+#star-sync .meter .ss-loss {
+  position:absolute; inset:0; border-radius:inherit; background:#ff3659;
+  opacity:0; transform-origin:left; pointer-events:none;
+}
+#star-sync .meter[data-streak="5"] { box-shadow:0 0 8px #66ecff88 }
+#star-sync .meter[data-streak="10"] { box-shadow:0 0 10px #ffbf408f }
+#star-sync .meter[data-streak="10"] i {
+  background:linear-gradient(90deg,#eb8815,#ffce40,#fff3aa,#ffb521);
+}
+#star-sync .meter[data-streak="20"] { box-shadow:-3px 0 9px #22e8d878,3px 0 9px #fb5ad987 }
+#star-sync .meter[data-streak="20"] i {
+  background:linear-gradient(90deg,#ff5577,#ffac39,#ffe567,#81ef54,#23e1eb,#748bff,#e065ff);
+}
