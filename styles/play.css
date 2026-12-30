@@ -962,3 +962,157 @@
   background:linear-gradient(108deg,transparent 10%,#fff 50%,transparent 90%);
 }
 #star-sync .meter[data-streak="20"] .ss-glint { display:block }
+
+/* The medals are one target, even on a narrow phone. */
+.ss-browse {
+  position:absolute;
+  inset:10px 0 0;
+  margin-inline:auto;
+  width:min(100%,max(212px,calc(var(--count) * (clamp(32px,9vw,38px) + clamp(2px,.7vw,9px)) + 16px)));
+  outline-offset:-2px;
+}
+@media (pointer:fine) and (min-width:601px) {
+  .ss-browse {width:min(100%,max(266px,calc(var(--count) * 61px + 16px)))}
+}
+#game.ss-reading {
+  min-height:min(540px,90dvh);
+  overflow:hidden;
+  touch-action:pan-y;
+}
+#game.ss-reading > [inert] {visibility:hidden}
+.ss-book {
+  position:absolute;
+  inset:0;
+  z-index:8;
+  display:flex;
+  flex-direction:column;
+  overflow:auto;
+  overscroll-behavior:contain;
+  text-align:center;
+  background:var(--panel);
+  --tint:color-mix(in srgb,var(--gem) 65%,var(--fg));
+}
+[data-theme="light"] .ss-book {--tint:color-mix(in srgb,var(--gem) 38%,var(--fg))}
+.ss-book-head {
+  position:sticky;
+  top:0;
+  z-index:1;
+  display:flex;
+  align-items:center;
+  gap:clamp(8px,1.3vw,16px);
+  padding:clamp(10px,1.8dvh,16px) clamp(12px,2.6vw,32px);
+  border-bottom:1px solid var(--l);
+  background:var(--panel);
+}
+.ss-book-head h2 {font-size:clamp(17px,4.7vw,25px);letter-spacing:-.04em}
+.ss-book-head span {margin-left:auto;font-size:clamp(11px,3vw,14px);color:var(--m);font-variant-numeric:tabular-nums}
+.ss-book-head b {color:var(--a)}
+.ss-return {
+  width:clamp(36px,6vw,44px);
+  aspect-ratio:1;
+  display:grid;
+  place-items:center;
+  border-radius:50%;
+  border:1px solid var(--line);
+}
+.ss-showcase {
+  display:flex;
+  flex:1 0 auto;
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+  padding:18px 8px 8px;
+  font-size:clamp(13px,3.4vw,16px);
+}
+.ss-orbit {
+  position:relative;
+  display:grid;
+  place-items:center;
+  width:clamp(104px,20dvh,168px);
+  aspect-ratio:1;
+  border-radius:50%;
+  color:var(--tint);
+  border:1px solid color-mix(in srgb,currentColor 20%,transparent);
+  background:radial-gradient(color-mix(in srgb,var(--gem) 22%,transparent),transparent 72%);
+}
+.ss-orbit::before {
+  content:'';
+  position:absolute;
+  inset:8%;
+  border:1px dashed currentColor;
+  border-radius:50%;
+  opacity:.25;
+}
+.ss-orbit span {position:absolute;left:1%;top:9%;font-size:1.45em;line-height:1}
+.ss-orbit span:last-child {inset:auto 2% 12% auto;font-size:1em}
+.ss-orbit svg {width:62%;position:relative}
+.ss-locked svg,.ss-shelf svg:has(+ svg) {filter:grayscale(1);opacity:.48}
+.ss-showcase small {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  margin-top:14px;
+  font:600 11px/1.5 Mono,monospace;
+  color:var(--tint);
+  text-transform:uppercase;
+  letter-spacing:.14em;
+}
+.ss-showcase small svg {width:13px}
+.ss-showcase h3 {font-size:clamp(23px,6vw,36px);letter-spacing:-.045em;line-height:1.16;margin:4px 0}
+.ss-note {min-height:1.5em;color:var(--m);font-size:.9em}
+.ss-shelf {
+  display:grid;
+  grid-template-columns:repeat(10,1fr);
+  align-self:center;
+  width:min(92%,780px);
+  gap:clamp(5px,1vw,12px);
+  padding-bottom:clamp(16px,3.5dvh,36px);
+}
+.ss-shelf button {
+  position:relative;
+  display:grid;
+  place-items:center;
+  aspect-ratio:1;
+  min-width:0;
+  border:1px solid var(--l);
+  border-radius:20%;
+  background:var(--c);
+}
+.ss-shelf button[aria-pressed=true] {
+  border-color:var(--tint);
+  background:color-mix(in srgb,var(--gem) 14%,var(--panel));
+}
+.ss-shelf svg:first-child {width:71%}
+.ss-shelf svg + svg {
+  position:absolute;
+  width:32%;
+  bottom:4%;
+  right:4%;
+  background:var(--c);
+  padding:4%;
+  border-radius:50%;
+}
+@media (max-width:640px) {
+  #game.ss-reading {min-height:min(554px,92dvh)}
+  .ss-shelf {grid-template-columns:repeat(5,1fr);max-width:340px;gap:7px}
+}
+@media (max-height:510px) {
+  .ss-orbit {width:74px}
+  .ss-showcase {padding-top:10px;font-size:13px}
+  .ss-showcase small {margin-top:5px}
+  .ss-showcase h3 {font-size:21px}
+  .ss-shelf {max-width:520px}
+}
+@media (hover:hover) {
+  .ss-return:hover {background:var(--fg);color:var(--panel)}
+  .ss-shelf button:hover {border-color:var(--m)}
+  .ss-pins:has(.ss-browse:hover) .ss-collection {transform:translateY(-2px)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ss-orbit svg {animation:ss-present .33s var(--ease)}
+  .ss-collection {transition:transform .18s var(--ease)}
+}
+@keyframes ss-present {
+  from {opacity:.4;transform:scale(.8) rotate(-8deg)}
+  to {opacity:1;transform:none}
+}
