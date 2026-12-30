@@ -275,7 +275,10 @@
     ['INFINITE', 'V', 30],
     ['SINGULARITY', 'VI', 50],
   ];
-  const rank = (n = ac + 1) => ranks.filter((r) => n >= r[2]).at(-1);
+  function rank(n = ac + 1) {
+    for (let i = ranks.length - 1; i > 0; i--) if (n >= ranks[i][2]) return ranks[i];
+    return ranks[0];
+  }
   const target = () => Math.min(300, Math.round(100 + 12 * Math.sqrt(ac)));
   const precision = () => 1 - Math.min(0.25, 0.05 * Math.log2(1 + ac));
   const be = () => rank()[0];
@@ -559,6 +562,104 @@
     finishTimer,
     flight;
   const pending = [];
+  // The book exists only while browsing. It reads the same medal bits and
+  // thresholds as the award sequence, including the four-star gate.
+  let book = null, paused = [];
+  const playArea = [game.querySelector('.modal-head'), instructions, B];
+  const earned = i => !!(medals & (1 << i));
+  const number = n => n.toLocaleString('en-US');
+  const lockIcon = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 016 0v2"/></svg>';
+  function openBook() {
+    if (book || showing || !game.open) return;
+    finishAward(true);
+    sampleRows();
+    stopFrames();
+    paused = (B.getAnimations?.({subtree:true}) || []).filter(a => a.playState === 'running');
+    for (const a of paused) a.pause();
+    for (const part of playArea) part.inert = true;
+    book = document.createElement('section');
+    book.className = 'ss-book';
+    book.innerHTML = `
+      <div class="ss-book-head">
+        <button type="button" class="ss-return" aria-label="Back to game" title="Back to game">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M9 3l-7 7 7 7M2 10h16"/></svg>
+        </button>
+        <h2 id="ss-book-title">Badge book</h2>
+        <span><b>${order.filter(earned).length}</b> / ${order.length} collected</span>
+      </div>
+      <div class="ss-showcase" aria-live="polite" aria-atomic="true"></div>
+      <div class="ss-shelf" role="group" aria-label="Choose a badge">${order.map(i =>
+        `<button type="button" aria-label="${awards[i][0]}, ${earned(i) ? 'collected' : 'locked'}">
+          ${pin(i, 'shelf' + i)}${earned(i) ? '' : lockIcon}
+        </button>`).join('')}</div>`;
+    const detail = book.querySelector('.ss-showcase');
+    const slots = book.querySelectorAll('.ss-shelf button');
+    function select(i) {
+      const owned = earned(i), ready = !!(qualified & (1 << i));
+      const [name, goal] = awards[i];
+      let note = '';
+      if (owned && i === order[tier - 1] && tier < tapRanks) {
+        const [next, limit] = awards[order[tier]];
+        if (limit > taps) note = next + ' in ' + number(limit - taps) + ' taps';
+      }
+      if (!owned) {
+        if (typeof goal === 'number') note = number(Math.max(0, goal - taps)) + ' taps to go';
+        else if (ready) note = tier < tapRanks ? 'Unlocks at ' + goalText(order[tier]) : 'Ready to unlock';
+        else if (i === 4) note = (attempts ? (100 * hits / attempts).toFixed(1) + '% accuracy · ' : '') + number(attempts) + ' attempts';
+        else note = 'Current ascension ' + number(ac + 1);
+      }
+      const status = owned ? 'Collected' : ready ? 'Qualified' : i === order[tier] ? 'Next rank' : 'Locked';
+      const target = typeof goal === 'number'
+        ? (owned ? 'Reached ' : number(taps) + ' / ') + goalText(i)
+        : goalText(i);
+      book.style.setProperty('--gem', colors[i]);
+      slots.forEach((slot, j) => slot.setAttribute('aria-pressed', order[j] === i));
+      detail.innerHTML = `
+        <div class="ss-orbit${owned ? '' : ' ss-locked'}" aria-hidden="true">
+          <span>✦</span>${pin(i, 'hero' + i)}<span>✦</span>
+        </div>
+        <small>${owned ? '✓' : lockIcon} ${status}</small>
+        <h3>${name}</h3>
+        <div>${target}</div>
+        <div class="ss-note">${note}</div>`;
+    }
+    slots.forEach((slot, j) => {
+      slot.onclick = () => select(order[j]);
+      slot.onkeydown = e => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const next = slots[(j + (e.key === 'ArrowLeft' ? -1 : 1) + slots.length) % slots.length];
+        next.focus();
+        next.click();
+      };
+    });
+    select(tier ? order[tier - 1] : order.find(earned));
+    game.classList.add('ss-reading');
+    game.setAttribute('aria-labelledby', 'ss-book-title');
+    game.append(book);
+    game.scrollTop = 0;
+    const back = book.querySelector('.ss-return');
+    back.onclick = () => closeBook(true);
+    back.focus({ preventScroll:true });
+  }
+  function closeBook(resume) {
+    if (!book) return;
+    book.remove();
+    book = null;
+    game.classList.remove('ss-reading');
+    game.setAttribute('aria-labelledby', 'game-title');
+    for (const part of playArea) part.inert = false;
+    for (const a of paused) if (a.playState === 'paused') a.play();
+    paused = [];
+    if (resume && game.open) focusGame();
+  }
+  game.addEventListener('cancel', e => {
+    if (book) {
+      e.preventDefault();
+      closeBook(true);
+    }
+  });
+  game.addEventListener('close', () => closeBook(false));
   function displayPins() {
     lastFill = -1;
     instructions.classList.add('ss-pins');
@@ -574,6 +675,14 @@
     const name = tier ? awards[order[tier - 1]][0] : '';
     instructions.innerHTML = '<span class="ss-collection">' + pins + '</span>' +
       `<span class="ss-rating">${name}<span class="ss-stars" role="progressbar" aria-label="Tap progress">★★★★</span></span>`;
+    const browse = document.createElement('button');
+    browse.className = 'ss-browse';
+    browse.type = 'button';
+    browse.style.setProperty('--count', instructions.firstElementChild.childElementCount);
+    browse.title = 'Open badge book';
+    browse.setAttribute('aria-label', browse.title);
+    browse.onclick = openBook;
+    instructions.append(browse);
     stars = instructions.querySelector('.ss-stars');
     rate();
   }
@@ -583,7 +692,7 @@
     if (attempts >= 10000 && hits * 10 >= attempts * 9) qualified |= 16;
     if (ac >= 99) qualified |= 32;
     if (before !== qualified) E();
-    if (showing || glowTimer || finishTimer || !game.open) return;
+    if (book || showing || glowTimer || finishTimer || !game.open) return;
     if (rate() !== 1000 || celebration || document.hidden) return;
     if (tier === tapRanks && !(qualified & ~medals)) return;
     stars?.classList.add('ss-full');
@@ -874,7 +983,7 @@
     raf = 0;
   }
   function cu() {
-    if (!ar || !game.open || document.hidden || showing) return stopFrames();
+    if (!ar || !game.open || document.hidden || showing || book) return stopFrames();
     if (on && !raf) {
       sampleTime = sampleFrames = 0;
       if (fading) syncFade();
@@ -1028,11 +1137,19 @@
   accuracy.innerHTML = '<strong></strong> ACCURACY';
   hud.append(accuracy);
   const percent = accuracy.firstElementChild;
+  // Rewind short HUD effects instead of stacking a new animation for each input.
+  function replay(animation) {
+    animation.currentTime = 0;
+    animation.play();
+  }
+  const accuracyMarks = [100, 95, 90, 80, 70, 50];
+  let pulse;
   function showAccuracy(earned = false) {
     const value = attempts ? (100 * hits) / attempts : 0;
-    percent.textContent = attempts ? value.toFixed(1) + '%' : '—';
+    const text = attempts ? value.toFixed(1) + '%' : '—';
+    if (percent.textContent !== text) percent.textContent = text;
     if (!earned || attempts < 10) return;
-    const milestone = [100, 95, 90, 80, 70, 50].find((mark) => value >= mark);
+    const milestone = accuracyMarks.find((mark) => value >= mark);
     if (!milestone || milestone <= mastery) return;
     mastery = milestone;
     if (!RM)
@@ -1047,10 +1164,12 @@
   }
   showAccuracy();
   function showTaps(animate) {
-    sc.textContent = taps < 10000 ? taps.toLocaleString('en-US') : compact.format(taps);
+    const text = taps < 10000 ? number(taps) : compact.format(taps);
+    if (sc.textContent !== text) sc.textContent = text;
     sc.setAttribute('aria-label', String(taps));
-    if (animate && !RM)
-      sc.animate([{ transform: 'scale(1.4)' }, { transform: 'scale(1)' }], {
+    if (!animate || RM) return;
+    if (pulse) replay(pulse);
+    else pulse = sc.animate([{ transform: 'scale(1.4)' }, { transform: 'scale(1)' }], {
         duration: 260,
         easing: 'cubic-bezier(.2,.8,.2,1)',
       });
@@ -1058,12 +1177,15 @@
   function X() {
     bar.style.transform = `scaleX(${(ay / bB).toFixed(4)})`;
     meter.setAttribute('aria-valuenow', Math.floor(ay));
-    level.textContent = ac + 1;
-    if (aS.textContent !== rank()[0]) aS.textContent = rank()[0];
+    const current = String(ac + 1), name = rank()[0];
+    if (level.textContent !== current) level.textContent = current;
+    if (aS.textContent !== name) aS.textContent = name;
   }
+  const shakes = new Map();
   const cF = (b, a) => {
     if (!shake) return;
-    b.animate(
+    if (shakes.has(b)) return replay(shakes.get(b));
+    shakes.set(b, b.animate(
       [
         { transform: $1 },
         { transform: `translate3d(${-a}px,0,0)` },
@@ -1072,7 +1194,7 @@
         { transform: $1 },
       ],
       { duration: 320, easing: 'ease-out' },
-    );
+    ));
   };
   let glyphState = '';
   function D() {
@@ -1098,7 +1220,7 @@
       const p = c === 'core' ? aw : c === 'purity' ? 0 : 1 + Math.floor(Math.random() * 6);
       aJ(p);
       af();
-      av.push({ sp: G(I[p].name.toUpperCase(), modeColor(p), 19), x: ah(x), y: y - 35 * labelScale, t: 0, dur: 1.3 });
+      floatText(G(I[p].name.toUpperCase(), modeColor(p), 19), ah(x), y - 35 * labelScale, 1.3);
     }
 
     const d = (bt ? 2 : 1) * (z > 0 ? 2 : 1);
@@ -1136,8 +1258,7 @@
         {duration:320, easing:'ease-out'}
       );
     } else {
-      glint.currentTime = 0;
-      glint.play();
+      replay(glint);
     }
   }
   function clearStreak() {
@@ -1167,13 +1288,13 @@
     ad = b;
     aK = x;
     Z = 0.7;
-    am.push({ x, y, t: 0, dur: 0.45, c: b, w: 2 });
+    effect(am, x, y, 0, 0.45, b, 2);
     for (let i = 0, n = Math.round(5 * q); i < n; i++) {
       const a = Math.random() * 6.283,
         s = 50 + Math.random() * 90;
       bZ(x, y, Math.cos(a) * s, Math.sin(a) * s, 0.4, 3 + Math.random() * 2, b, 0);
     }
-    av.push({ sp: G(close ? 'SO CLOSE!' : 'off-beat', b, 16), x: ah(x), y, t: 0, dur: 0.7 });
+    floatText(G(close ? 'SO CLOSE!' : 'off-beat', b, 16), ah(x), y, 0.7);
     // Shake the meter and impact, never the moving targets.
     cF(hud, 7);
     cF(cvs, 6);
@@ -1227,8 +1348,8 @@
     for (let i = 0; i < 6; i++) {
       const x = F * (0.08 + i * 0.168),
         c = P[i % 4];
-      aF.push({ x, t: -i * 0.07, dur: 0.7, c });
-      am.push({ x, y: aN, t: -i * 0.07, dur: 0.8, c, w: 3 });
+      effect(aF, x, aN, -i * 0.07, 0.7, c);
+      effect(am, x, aN, -i * 0.07, 0.8, c, 3);
     }
     celebrateBurst(0);
     ad = P[0];
@@ -1323,7 +1444,7 @@
       meteorTaps = 0;
       aT = 45 + Math.floor(Math.random() * 31);
       bd(!0);
-      av.push({ sp: G($4, gold(), 22), x: ah(b[0].x), y: aN - 45 * labelScale, t: 0, dur: 2 });
+      floatText(G($4, gold(), 22), ah(b[0].x), aN - 45 * labelScale, 2);
       bo();
     }
     X();
@@ -1351,13 +1472,7 @@
     cleared = false;
     taps++;
     if (taps % 100 === 0 && (tier === tapRanks || taps !== awards[order[tier]][1]))
-      av.push({
-        sp: G(compact.format(taps) + ' TAPS ★', gold(), 15),
-        x: F / 2,
-        y: aN - 20 * labelScale,
-        t: -0.25,
-        dur: 1,
-      });
+      floatText(G(compact.format(taps) + ' TAPS ★', gold(), 15, V(), true), F / 2, aN - 20 * labelScale, 1, -0.25);
     showTaps(true);
     queueSave();
     if (!on) return bW();
@@ -1386,7 +1501,7 @@
   game.addEventListener(
     'pointerdown',
     (e) => {
-      if (!e.isPrimary || e.button !== 0 || e.target.closest('button, a, .win')) return;
+      if (book || !e.isPrimary || e.button !== 0 || e.target.closest('button, a, .win')) return;
       if (e.pointerType === 'mouse' && !B.contains(e.target)) return;
       if (document.activeElement !== B) B.focus({ preventScroll: true });
       // Judge the current alignment once on contact, including the mobile margins.
@@ -1409,7 +1524,7 @@
   new MutationObserver(focusGame).observe(game, { attributes: true, attributeFilter: ['open'] });
   focusGame();
   document.addEventListener('keydown', (e) => {
-    if (!game.open || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('button, a')) return;
+    if (book || !game.open || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('button, a')) return;
     if (e.code !== 'Space' && e.key !== ' ' && e.key !== 'Enter') return;
     e.preventDefault();
     if (!e.repeat) {
@@ -1430,6 +1545,31 @@
   const aF = [],
     am = [],
     av = [];
+  // Rings, beams and floating labels share a small free list. Keep the
+  // drawing order stable and never recycle a sprite while it is visible.
+  const spareEffects = [], spareText = [];
+  function effect(list, x, y, t, dur, c, w, sp) {
+    const item = spareEffects.pop() || {};
+    item.x = x;
+    item.y = y;
+    item.t = t;
+    item.dur = dur;
+    item.c = c;
+    item.w = w;
+    item.sp = sp;
+    list.push(item);
+  }
+  function release(list, i) {
+    const item = list[i];
+    if (item.sp?.dynamic && spareText.length < 12) spareText.push(item.sp);
+    item.sp = null;
+    if (spareEffects.length < 64) spareEffects.push(item);
+    for (; i + 1 < list.length; i++) list[i] = list[i + 1];
+    list.pop();
+  }
+  function floatText(sp, x, y, dur, t = 0) {
+    effect(av, x, y, t, dur, null, 0, sp);
+  }
   const ah = (x) => Math.max(70, Math.min(F - 70, x));
   function bZ(x, y, b, d, a, e, c, f) {
     const i = (pn = (pn + 1) % N);
@@ -1485,20 +1625,35 @@
   }
   const ae = new Map();
   const measure = document.createElement('canvas').getContext('2d');
-  function G(b, c, d, light = V()) {
-    const a = b + '|' + c + '|' + d + '|' + light;
-    let e = ae.get(a);
-    if (e) return e;
+  // Fixed phrases share cached pixels. Unique streaks borrow a surface
+  // until they fade, so they never evict a countdown or a common label.
+  function surface(w = 232, h = 38, dynamic = true) {
+    const cv = document.createElement($5);
+    cv.width = w * 2;
+    cv.height = h * 2;
+    return {cv, g: cv.getContext('2d'), w, h, dynamic};
+  }
+  function G(b, c, d, light = V(), dynamic = false) {
+    const a = dynamic ? null : b + '|' + c + '|' + d + '|' + light;
+    if (!dynamic) {
+      const cached = ae.get(a);
+      if (cached) return cached;
+    }
     const m = measure,
       f = `700 ${d}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
     m.font = f;
     const w = Math.ceil(m.measureText(b).width) + 20,
       h = Math.ceil(d * 1.7);
-    const i = document.createElement($5);
-    i.width = w * 2;
-    i.height = h * 2;
-    const g = i.getContext('2d');
-    g.scale(2, 2);
+    const e = dynamic ? spareText.pop() || surface() : surface(w, h, false);
+    const {cv, g} = e;
+    if (dynamic) {
+      if (cv.width < w * 2) cv.width = w * 2;
+      if (cv.height < h * 2) cv.height = h * 2;
+      e.w = w;
+      e.h = h;
+    }
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    if (dynamic) g.clearRect(0, 0, cv.width / 2, cv.height / 2);
     g.font = f;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -1508,17 +1663,13 @@
     g.strokeText(b, w / 2, h / 2);
     g.fillStyle = c;
     g.fillText(b, w / 2, h / 2);
-    e = { cv: i, w, h };
+    if (dynamic) return e;
     if (ae.size >= 64) ae.delete(ae.keys().next().value);
     ae.set(a, e);
     return e;
   }
   const warmText = [];
   for (const light of [false, true]) {
-    const colors = light ? cd : cc;
-    for (const c of colors) {
-      for (const t of ['PERFECT +1', 'PERFECT +2', 'PERFECT +3']) warmText.push([t, c, 17, light]);
-    }
     warmText.push(
       ['+1', light ? '#5f5f5c' : '#8a8a88', 17, light],
       ['off-beat', light ? '#d92648' : '#ff4f6d', 16, light],
@@ -1526,6 +1677,7 @@
   }
   const warmColors = [
     ...new Set([
+      ...PAL(),
       ...cc,
       ...cd,
       ...I.map((p) => p.color),
@@ -1536,10 +1688,18 @@
       '#5f5f5c',
     ]),
   ];
+  let warmSurfaces = 6;
   function cW() {
     const i = warmText.findIndex((t) => t[3] === V());
     if (i >= 0) {
       G(...warmText.splice(i, 1)[0]);
+    } else if (warmSurfaces) {
+      warmSurfaces--;
+      if (spareText.length < 6) {
+        const sprite = surface();
+        sprite.g.clearRect(0, 0, sprite.cv.width, sprite.cv.height);
+        spareText.push(sprite);
+      }
     } else if (warmColors.length) {
       const h = warmColors.shift();
       aj(h);
@@ -1547,7 +1707,7 @@
     } else if (warmText.length) {
       G(...warmText.shift());
     }
-    if (warmColors.length || warmText.length) warmNext();
+    if (warmSurfaces || warmColors.length || warmText.length) warmNext();
   }
   const warmNext = () => (window.requestIdleCallback ? requestIdleCallback(cW) : setTimeout(cW, 48));
   showTaps(false);
@@ -1565,9 +1725,10 @@
     const intensity = z > 0 ? Math.min(1, 0.3 + z * 0.35) : 1;
     Z = intensity;
     if (e) {
-      aF.push({ x, t: 0, dur: 0.55 * intensity, c: b });
-      am.push({ x, y, t: 0, dur: 0.6, c: b, w: 3 }, { x, y, t: -0.09, dur: 0.7, c: b, w: 1.8 });
-    } else am.push({ x, y, t: 0, dur: 0.5, c: b, w: 1.8 });
+      effect(aF, x, y, 0, 0.55 * intensity, b);
+      effect(am, x, y, 0, 0.6, b, 3);
+      effect(am, x, y, -0.09, 0.7, b, 1.8);
+    } else effect(am, x, y, 0, 0.5, b, 1.8);
     for (let i = 0, n = Math.round((e ? (d ? 30 : 16) : 6) * q * intensity); i < n; i++) {
       const a = Math.random() * 6.283,
         s = (70 + Math.random() * (e ? 240 : 120)) * intensity;
@@ -1599,7 +1760,7 @@
         );
       }
     }
-    av.push({ sp: G(f, b, d ? 22 : 17), x: ah(x), y, t: 0, dur: d ? 1 : 0.78 });
+    floatText(G(f, b, d ? 22 : 17, V(), e), ah(x), y, d ? 1 : 0.78);
   }
   function da(o) {
     const L = V(),
@@ -1675,7 +1836,7 @@
       if (b.t < 0) continue;
       const p = b.t / b.dur;
       if (p >= 1) {
-        aF.splice(i, 1);
+        release(aF, i);
         continue;
       }
       const a = (1 - p) * g,
@@ -1697,7 +1858,7 @@
       if (r.t < 0) continue;
       const p = r.t / r.dur;
       if (p >= 1) {
-        am.splice(i, 1);
+        release(am, i);
         continue;
       }
       ctx.globalAlpha = (1 - p) * 0.9 * g;
@@ -1730,7 +1891,7 @@
       if (m.t < 0) continue;
       const p = m.t / m.dur;
       if (p >= 1) {
-        av.splice(i, 1);
+        release(av, i);
         continue;
       }
       const k = p < 0.18 ? 0.6 + (p / 0.18) * 0.55 : 1.15 - Math.min(0.15, (p - 0.18) * 0.4);
@@ -1739,7 +1900,8 @@
       const margin = m.sp.w * labelScale * 0.575;
       const x = labelScale === 1 ? m.x : Math.max(margin, Math.min(F - margin, m.x));
       ctx.setTransform(size * sx, 0, 0, size * sy, x * sx, (m.y + headroom - p * 34) * sy);
-      ctx.drawImage(m.sp.cv, -m.sp.w / 2, -m.sp.h / 2, m.sp.w, m.sp.h);
+      const {cv, w, h} = m.sp;
+      ctx.drawImage(cv, 0, 0, w * 2, h * 2, -w / 2, -h / 2, w, h);
     }
     if (countdownText && !celebration) {
       const { cv, w, h } = countdownText;
@@ -1754,7 +1916,7 @@
   }
   function ch(t) {
     raf = 0;
-    if (!ar || !game.open || document.hidden || showing) return stopFrames();
+    if (!ar || !game.open || document.hidden || showing || book) return stopFrames();
     const elapsed = Math.max(0, t - cp) / 1000;
     cp = t;
     // Keep an isolated late frame to one normal step, even at 90/120 Hz.
@@ -1809,6 +1971,7 @@
     raf = requestAnimationFrame(ch);
   }
   function resetProgress() {
+    closeBook(false);
     // Prevent queued saves or pagehide from restoring erased data.
     finishAward(true);
     medals = qualified = tier = 0;
@@ -1833,7 +1996,7 @@
     vis = S = ba;
     cadence = 1 / 60;
     frameScale = 1;
-    aF.length = am.length = av.length = 0;
+    for (const list of [aF, am, av]) while (list.length) release(list, list.length - 1);
     pd.fill(0);
     clearEffects();
     B.classList.remove('celebrating');
