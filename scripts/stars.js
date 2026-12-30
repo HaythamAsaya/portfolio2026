@@ -142,10 +142,6 @@
     B.classList.remove('phantom-ending');
     if (!z && countdown) clearTimer();
     hud.classList.toggle('corrupted', p === 3);
-    for (const r of l) {
-      if (r.anim && r.anim.currentTime < r.dur * 2) r.anim.currentTime += r.dur * 10000;
-    }
-    ag();
     D();
   }
   // Cache one text sprite per count, using the same renderer as PERFECT.
@@ -195,7 +191,6 @@
         reverseFlip = !reverseFlip;
         flipIn = 5 + Math.random() * 5;
         B.classList.remove('ss-warning');
-        ag();
       } else if (flipIn <= 1.5 && !B.classList.contains('ss-warning')) {
         B.classList.add('ss-warning');
       }
@@ -244,7 +239,7 @@
     on = !1,
     az = !1,
     aA = 0,
-    cp = 0,
+    cp = 0, clock = 0, cadence = 1 / 60,
     raf = 0,
     bJ = null;
   const cA = 'starsync_ascension_v1';
@@ -610,7 +605,7 @@
       goal = goalText(i);
     showing = true;
     displayPins();
-    for (const r of l) r.anim?.pause();
+    stopFrames();
     const slot = instructions.querySelector('[data-pin="' + i + '"]');
     slot.style.visibility = 'hidden';
     reveal.innerHTML =
@@ -654,7 +649,6 @@
     showing = false;
     if (pending.length) return announce();
     displayPins();
-    if (ar && game.open) for (const r of l) r.anim?.play();
     cu();
     if (!cancel) earn();
   }
@@ -695,34 +689,15 @@
     ghosts.setAttribute('aria-hidden', 'true');
     ghosts.innerHTML = '<b>★</b>'.repeat(c.childElementCount / 2);
     c.append(ghosts);
-    return { row: b, tr: c, ghosts, dir: k ? 1 : -1, stars: [], half: 0, anim: null, dur: 0 };
+    return { row: b, tr: c, ghosts, dir: k ? 1 : -1, stars: [], half: 0, offset: 0 };
   });
-  const bP = (r) => {
-    const t = r.anim && +r.anim.currentTime;
-    return !t || !r.dur ? 0 : (((t % r.dur) + r.dur) % r.dur) / r.dur;
-  };
-  function aC() {
-    // Sample the same linear timeline for drawing and hit detection.
-    for (const r of l) {
-      const phase = bP(r);
-      r.x = r.origin - r.half * (r.dir < 0 ? phase : 1 - phase);
-    }
-  }
-  const ag = () => {
-    const a = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip ? -1 : 1);
-    for (const r of l) if (r.anim && r.anim.playbackRate !== a) r.anim.playbackRate = a;
-  };
-  function bw(r, p) {
-    r.dur = (r.half / ba) * 1000;
-    const a = r.dir < 0 ? 0 : -r.half,
-      b = r.dir < 0 ? -r.half : 0;
-    r.anim = r.tr.animate(
-      [{ transform: `translate3d(${a}px,0,0)` }, { transform: `translate3d(${b}px,0,0)` }],
-      { duration: r.dur, iterations: Infinity, easing: 'linear' },
-    );
-    r.anim.currentTime = (p + (reverseFlip ? 10000 : 0)) * r.dur;
-    r.anim.playbackRate = (vis / ba) * (celebration > 0 ? 0 : 1) * (reverseFlip ? -1 : 1);
-    if (!ar || showing) r.anim.pause();
+  // The rendered transform is also the position used by pointer and keyboard input.
+  function place(r, offset) {
+    if (offset > 0) offset -= r.half;
+    else if (offset < -r.half) offset += r.half;
+    r.offset = offset;
+    r.x = r.origin + offset;
+    r.tr.style.transform = 'translate3d(' + offset + 'px,0,0)';
   }
   let headroom = 0, canvasHeight = 0, previousBand = 0;
   // Only the alignment pass stays within a narrow band. Clear the previous frame's
@@ -737,8 +712,8 @@
   }
   const U = () => {
     if (!game.open || !B.clientWidth) return;
-    const d = l.map(bP);
-    for (const r of l) r.anim?.cancel();
+    const d = l.map(r => r.half ? r.offset / r.half : r.dir < 0 ? 0 : -1);
+    for (const r of l) r.tr.style.transform = 'none';
     F = B.clientWidth;
     // Scale the existing high-resolution sprites, without expanding the cache.
     labelScale = aG || F <= 600 ? 1 : Math.min(1.6, 1 + (F - 600) / 1000);
@@ -814,8 +789,9 @@
       r.baseStars.forEach((x, index) => {
         r.ghosts.children[index].style.left = x + 'px';
       });
-      bw(r, d[i]);
+      place(r, d[i] * r.half);
     });
+    S = Q();
   };
   U();
   if ('ResizeObserver' in window) {
@@ -840,24 +816,33 @@
     if (document.fonts.status !== 'loaded') document.fonts.ready.then(U);
     document.fonts.addEventListener?.('loadingdone', U);
   }
+  // Let CSS handle fades normally. Re-sync only after a pause or delayed frame.
+  function syncFade() {
+    const ms = (z > 0 ? 2 - z : 2.5 - ab) * 1000;
+    for (const r of l) {
+      const strip = z > 0 ? r.tr : r.ghosts;
+      for (const anim of strip.getAnimations?.() || [])
+        if (anim.animationName === 'ss-fade') anim.currentTime = Math.max(0, ms);
+    }
+  }
+  function stopFrames() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
   function cu() {
-    if (on && ar && !raf) {
+    if (!ar || !game.open || document.hidden || showing) return stopFrames();
+    if (on && !raf) {
       sampleTime = sampleFrames = 0;
+      if (fading) syncFade();
       cp = performance.now();
       raf = requestAnimationFrame(ch);
     }
   }
-  new IntersectionObserver(
-    (a) => {
-      ar = a[0].isIntersecting;
-      for (const r of l) if (r.anim) ar && !showing ? r.anim.play() : r.anim.pause();
-      cu();
-    },
-    { rootMargin: '120px' },
-  ).observe(B);
-  document.addEventListener($2, () => {
-    if (!document.hidden) cu();
-  });
+  new IntersectionObserver(([entry]) => {
+    ar = entry.isIntersecting;
+    cu();
+  }, { rootMargin: '120px' }).observe(B);
+  document.addEventListener($2, cu);
   const BP = { best: 1e9, bx: 0, a: 0, d: 0 };
   // The track repeats twice. Use the same ID across wraps and meteor mode.
   const claimed = [];
@@ -914,10 +899,14 @@
     }
     return BP;
   }
+  // Scratch storage is consumed synchronously, including on multi-pair taps.
+  const pool = [], matches = [];
+  const byPriority = (a,b) => Number(!!b.kind) - Number(!!a.kind) || a.diff - b.diff;
   function Y(o, q, c) {
-    const e = [],
+    const e = matches,
       g = l[0].stars,
       h = l[1].stars;
+    e.length = 0;
     let start = 0;
     for (let i = 0; i < g.length; i++) {
       const a = o + g[i];
@@ -930,21 +919,22 @@
         if (d <= 0 || d < a - c) continue;
         if (d >= F || d > a + c) break;
         if (used(i, j)) continue;
-        e.push({ i, j, a, d, diff: f, x: (a + d) * 0.5, kind: aV(j) });
+        const pair = pool[e.length] || (pool[e.length] = {});
+        pair.i = i; pair.j = j; pair.a = a; pair.d = d;
+        pair.diff = f; pair.x = (a + d) * 0.5; pair.kind = aV(j);
+        e.push(pair);
       }
     }
     if (e.length < 2) return e;
-    e.sort((a, b) => Number(!!b.kind) - Number(!!a.kind) || a.diff - b.diff);
-    const k = new Set(),
-      m = new Set(),
-      n = [];
-    for (const p of e) {
-      if (k.has(p.i) || m.has(p.j)) continue;
-      k.add(p.i);
-      m.add(p.j);
-      n.push(p);
+    e.sort(byPriority);
+    let count = 0;
+    next: for (const p of e) {
+      for (let k = 0; k < count; k++)
+        if (p.i === e[k].i || p.j === e[k].j) continue next;
+      e[count++] = p;
     }
-    return n;
+    e.length = count;
+    return e;
   }
   const aE = () =>
     Math.max(aG ? 22 : 11, Math.max(bk * (1 - Math.min(0.35, A * 0.012)), vis * 0.16) * precision()) *
@@ -961,12 +951,12 @@
     bE.classList.add('show');
     aA = setTimeout(bz, 1300);
   }
-  const Q = () => {
+  function Q() {
     const v =
       (ba + (cP - ba) * Math.pow(ay / bB, 0.7)) *
       (1 + Math.min(0.52, 0.08 * Math.min(ac, 4) + 0.04 * Math.log2(1 + Math.max(0, ac - 4))));
     return (v / Math.hypot(1, v / (6 * fs * K))) * frameScale * I[M].rate;
-  };
+  }
   function cE(d) {
     const a = ay;
     const amount = Math.min(d * I[M].gain, z > 0 ? Math.max(0, 2 - tapProgress) : Infinity);
@@ -1225,7 +1215,6 @@
     celebrationAge = 0;
     celebrationBurst = 0;
     B.classList.add('celebrating');
-    ag();
   }
 
   let saveQueued = false;
@@ -1252,13 +1241,11 @@
       if (celebrationAge >= 1.5) {
         celebration = 0;
         B.classList.remove('celebrating');
-        ag();
         cu();
       }
       return 'cool';
     }
     const a = aE();
-    aC();
     releasePairs(a);
     const b = Y(l[0].x, l[1].x, a);
     if (!b.length) {
@@ -1367,9 +1354,10 @@
   function focusGame() {
     if (game.open) {
       B.focus({ preventScroll: true });
-      if (!l[0].anim) U();
+      if (!l[0].half) U();
       earn();
     }
+    cu();
   }
   new MutationObserver(focusGame).observe(game, { attributes: true, attributeFilter: ['open'] });
   focusGame();
@@ -1407,7 +1395,7 @@
     ps[i] = e;
     pc[i] = c;
     pk[i] = f;
-    aL = Math.max(aL, performance.now() + a * 1000 + 60);
+    aL = Math.max(aL, clock + a * 1000 + 60);
   }
   const bq = {},
     cm = {};
@@ -1569,9 +1557,8 @@
   function da(o) {
     const L = V(),
       E = L ? $6 : 'lighter',
-      f = performance.now(),
+      f = clock,
       g = L ? 0.55 : 1;
-    aC();
     const G = l[0].x,
       H = l[1].x,
       j = aE(),
@@ -1589,7 +1576,7 @@
       }
       return;
     }
-    clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN)) + fs * 1.5 + 6);
+    clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN), fs * 1.4, 70) + 6);
     cq = !0;
     const n = bt > 0 || z > 0 ? gold() : ao > 0 ? PAL()[Math.floor(f / 150) % 4] : at();
     ctx.globalCompositeOperation = E;
@@ -1717,31 +1704,42 @@
   }
   function ch(t) {
     raf = 0;
-    if (!ar || document.hidden || showing) return;
-    const a = Math.min(Math.max(0, t - cp) / 1000, 0.05);
+    if (!ar || !game.open || document.hidden || showing) return;
+    const elapsed = Math.max(0, t - cp) / 1000;
     cp = t;
-    // Keep the low-FPS assist, but ignore transient stalls and small rate fluctuations.
-    if (a > 0) {
+    // Discard isolated stalls instead of skipping a scoring window. Keep
+    // normal refresh-rate variation and the sustained low-FPS assist.
+    const stalled = elapsed > Math.max(0.048, cadence * 2.5);
+    const a = stalled ? cadence : Math.min(elapsed, 0.05);
+    if (elapsed > 0) {
+      cadence += (Math.min(elapsed, 0.05) - cadence) * 0.08;
       sampleTime += a;
       sampleFrames++;
       if (sampleTime >= 1.5) {
         const scale = Math.min(1, (0.024 * sampleFrames) / sampleTime);
-        if (scale === 1 || Math.abs(scale - frameScale) >= 0.05) frameScale = scale;
+        if (scale === 1 || Math.abs(scale - frameScale) >= 0.05) {
+          frameScale = scale;
+          S = Q();
+        }
         sampleTime = sampleFrames = 0;
       }
     }
-    S = Q();
+    clock += a * 1000;
+    if (!celebration && a) {
+      const travel = vis * a * (reverseFlip ? -1 : 1);
+      for (const r of l) place(r, r.offset + r.dir * travel);
+    }
     if (vis !== S) {
       vis += (S - vis) * (1 - Math.exp(-a * cn));
       if (Math.abs(vis - S) < 0.3) vis = S;
-      ag();
     }
     aU(a);
+    if (stalled && fading) syncFade();
     da(a);
     if (
       celebration > 0 &&
       celebrationAge >= 4.5 &&
-      t >= aL &&
+      clock >= aL &&
       !aF.length &&
       !am.length &&
       !av.length &&
@@ -1775,6 +1773,8 @@
     aT = 20 + Math.floor(Math.random() * 12);
     setSky();
     vis = S = ba;
+    cadence = 1 / 60;
+    frameScale = 1;
     aF.length = am.length = av.length = 0;
     pd.fill(0);
     clearEffects();
