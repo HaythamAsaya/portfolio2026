@@ -539,7 +539,7 @@
   }
   function rate() {
     const fill = showing ? 1000 : progress();
-    if (fill !== lastFill) {
+    if (stars && fill !== lastFill) {
       lastFill = fill;
       stars.style.setProperty('--fill', fill / 10 + '%');
       stars.setAttribute('aria-valuenow', String(fill / 10));
@@ -566,8 +566,13 @@
       const label = awards[i][0] + ' · ' + goalText(i);
       return `<span role="img" aria-label="${label}" title="${label}" data-pin="${i}">${pin(i, 'pin' + i)}</span>`;
     }).join('');
+    if (!pins) {
+      instructions.textContent = hint;
+      stars = null;
+      return;
+    }
     const name = tier ? awards[order[tier - 1]][0] : '';
-    instructions.innerHTML = (pins ? '<span class="ss-collection">' + pins + '</span>' : hint) +
+    instructions.innerHTML = '<span class="ss-collection">' + pins + '</span>' +
       `<span class="ss-rating">${name}<span class="ss-stars" role="progressbar" aria-label="Tap progress">★★★★</span></span>`;
     stars = instructions.querySelector('.ss-stars');
     rate();
@@ -581,7 +586,7 @@
     if (showing || glowTimer || finishTimer || !game.open) return;
     if (rate() !== 1000 || celebration || document.hidden) return;
     if (tier === tapRanks && !(qualified & ~medals)) return;
-    stars.classList.add('ss-full');
+    stars?.classList.add('ss-full');
     // Keep the award locked until the completed bar has actually been painted.
     glowTimer = requestAnimationFrame(() => {
       glowTimer = null;
@@ -591,7 +596,7 @@
   }
   function unlock() {
     finishTimer = null;
-    stars.classList.remove('ss-full');
+    stars?.classList.remove('ss-full');
     if (!game.open || document.hidden || celebration || progress() !== 1000) return;
     if (tier < tapRanks) pending.push(order[tier++]);
     for (const i of [4, 5]) if ((qualified & ~medals) & (1 << i)) pending.push(i);
@@ -638,7 +643,7 @@
     if (cancel) {
       cancelAnimationFrame(glowTimer);
       glowTimer = null;
-      stars.classList.remove('ss-full');
+      stars?.classList.remove('ss-full');
       pending.length = 0;
     }
     if (!showing) return;
@@ -1130,9 +1135,10 @@
       bZ(x, y, Math.cos(a) * s, Math.sin(a) * s, 0.4, 3 + Math.random() * 2, b, 0);
     }
     av.push({ sp: G(close ? 'SO CLOSE!' : 'off-beat', b, 16), x: ah(x), y, t: 0, dur: 0.7 });
+    // Shake the meter and impact, never the moving targets.
     cF(hud, 7);
     cF(cvs, 6);
-    for (const r of l) cF(r.row, 6);
+
     bl(0, !0);
     aO(22);
     X();
@@ -1576,16 +1582,19 @@
       }
       return;
     }
-    clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN), fs * 1.4, 70) + 6);
+    // A flash replaces the whole transparent frame, including pixels outside the sprite.
+    if (Z > 0) previousBand = 0;
+    else clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN), fs * 1.4, 70) + 6);
     cq = !0;
     const n = bt > 0 || z > 0 ? gold() : ao > 0 ? PAL()[Math.floor(f / 150) % 4] : at();
-    ctx.globalCompositeOperation = E;
     if (Z > 0) {
+      ctx.globalCompositeOperation = 'copy';
       const R = Math.max(120, Math.min(F * 0.6, aB * 0.8));
       ctx.globalAlpha = Math.min(1, Z) * 0.5 * g;
       ctx.drawImage(aj(ad), aK - R, aN - R, R * 2, R * 2);
       Z -= o * 3.2;
     }
+    ctx.globalCompositeOperation = E;
     if (D) {
       const k = 1 - BP.best / M;
       ctx.globalAlpha = k * 0.75 * g;
@@ -1707,12 +1716,13 @@
     if (!ar || !game.open || document.hidden || showing) return;
     const elapsed = Math.max(0, t - cp) / 1000;
     cp = t;
-    // Discard isolated stalls instead of skipping a scoring window. Keep
-    // normal refresh-rate variation and the sustained low-FPS assist.
-    const stalled = elapsed > Math.max(0.048, cadence * 2.5);
+    // Keep an isolated late frame to one normal step, even at 90/120 Hz.
+    // Adapt to a sustained refresh change without letting a notification skew the estimate.
+    const stalled = elapsed > cadence * 1.5;
     const a = stalled ? cadence : Math.min(elapsed, 0.05);
     if (elapsed > 0) {
-      cadence += (Math.min(elapsed, 0.05) - cadence) * 0.08;
+      const sample = Math.min(elapsed, 0.05, 2 * cadence);
+      cadence += (sample - cadence) * (stalled ? 0.08 : 0.18);
       sampleTime += a;
       sampleFrames++;
       if (sampleTime >= 1.5) {
