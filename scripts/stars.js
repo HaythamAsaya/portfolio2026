@@ -350,7 +350,7 @@
   const specialColor = (d) =>
     d === 'purity' ? (V() ? '#39483e' : '#ffffff') : V() ? '#65665d' : '#bdbdbd';
   const gold = () => (V() ? '#926000' : $0);
-  const at = () => (M ? modeColor(M) : PAL()[Math.floor(A / 3) % 4]);
+  const at = (streak = A) => (M ? modeColor(M) : PAL()[Math.floor(streak / 3) % 4]);
   const cr = () => (V() ? '#d92648' : '#ff4f6d');
   const bX = () => (V() ? '#5f5f5c' : '#8a8a88');
   // Preferences live outside the resettable progress record.
@@ -1197,6 +1197,10 @@
       if (c.lastChild.data !== glyph) c.lastChild.data = glyph;
     });
   }
+  function perfectText(n, points, badge) {
+    if (badge) return `NEW ${badge}! +${points}`;
+    return n >= 3 ? `PERFECT ×${n} +${points}` : `PERFECT +${points}`;
+  }
   function hit(x, y, f, b, c) {
     bs++;
     const e = T;
@@ -1213,12 +1217,7 @@
       const multiplier = 1 + Math.floor(A / 5);
       T += Math.round(multiplier * I[M].gain) * d;
       const a = cE(Math.min(3, multiplier));
-      const h =
-        a && a.isNew
-          ? `NEW ${a.label}! +${T - e}`
-          : A >= 3
-            ? `PERFECT ×${A} +${T - e}`
-            : `PERFECT +${T - e}`;
+      const h = perfectText(A, T - e, a?.isNew && a.label);
       ai(x, y, h, bt > 0 ? gold() : at(), !!a, !0);
       bl(A - 1, !1, A >= 5);
     } else {
@@ -1359,10 +1358,11 @@
   }
 
   let saveQueued = false;
-  function flushSave() {
+  function flushSave(deadline) {
     saveQueued = false;
     if (cleared) return;
     E();
+    if (game.open && !document.hidden && !book && !celebration && !showing && deadline?.timeRemaining?.() > 3) primePerfect();
     if (savedBest === bD) return;
     try {
       localStorage.setItem(aR, bD);
@@ -1513,7 +1513,7 @@
     av = [];
   // Rings, beams and floating labels share a small free list. Keep the
   // drawing order stable and never recycle a sprite while it is visible.
-  const spareEffects = [], spareText = [];
+  const spareEffects = [], spareText = [], activeText = new Map();
   function effect(list, x, y, t, dur, c, w, sp) {
     const item = spareEffects.pop() || {};
     item.x = x;
@@ -1527,13 +1527,14 @@
   }
   function release(list, i) {
     const item = list[i];
-    if (item.sp?.dynamic && spareText.length < 12) spareText.push(item.sp);
+    if (item.sp?.dynamic) dropText(item.sp);
     item.sp = null;
     if (spareEffects.length < 64) spareEffects.push(item);
     for (; i + 1 < list.length; i++) list[i] = list[i + 1];
     list.pop();
   }
   function floatText(sp, x, y, dur, t = 0) {
+    if (sp.dynamic) sp.refs++;
     effect(av, x, y, t, dur, null, 0, sp);
   }
   const ah = (x) => Math.max(70, Math.min(F - 70, x));
@@ -1589,6 +1590,12 @@
       })())
     );
   }
+  // Equal labels share pixels, with independent positions and lifetimes.
+  function dropText(sp) {
+    if (--sp.refs) return;
+    activeText.delete(sp.key);
+    if (spareText.length < 12) spareText.push(sp);
+  }
   const ae = new Map();
   const measure = document.createElement('canvas').getContext('2d');
   // Fixed phrases share cached pixels. Unique streaks borrow a surface
@@ -1600,11 +1607,9 @@
     return {cv, g: cv.getContext('2d'), w, h, dynamic};
   }
   function G(b, c, d, light = V(), dynamic = false) {
-    const a = dynamic ? null : b + '|' + c + '|' + d + '|' + light;
-    if (!dynamic) {
-      const cached = ae.get(a);
-      if (cached) return cached;
-    }
+    const a = b + '|' + c + '|' + d + '|' + light;
+    const cached = (dynamic ? activeText : ae).get(a);
+    if (cached) return cached;
     const m = measure,
       f = `700 ${d}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
     m.font = f;
@@ -1629,10 +1634,30 @@
     g.strokeText(b, w / 2, h / 2);
     g.fillStyle = c;
     g.fillText(b, w / 2, h / 2);
-    if (dynamic) return e;
+    if (dynamic) {
+      e.key = a;
+      e.refs = 0;
+      activeText.set(a, e);
+      return e;
+    }
     if (ae.size >= 64) ae.delete(ae.keys().next().value);
     ae.set(a, e);
     return e;
+  }
+  // One speculative sprite, never a speculative score. A different mode,
+  // bonus or theme simply misses the cache and uses the normal renderer.
+  let readyText;
+  function primePerfect() {
+    const n = A + 1, mult = 1 + Math.floor(n / 5), gain = I[M].gain;
+    const points = Math.round(mult * gain) * (bt ? 2 : 1) * (z > 0 ? 2 : 1);
+    const step = Math.min(Math.min(3, mult) * gain, z > 0 ? 2 : Infinity);
+    const end = ay + step * 100 / difficulty().points;
+    const badge = bC.find(b => ay < b.streak && b.streak <= end && b.streak < bB);
+    const text = perfectText(n, points, badge && !H.has(badge.id) && badge.label);
+    const next = G(text, bt > 0 ? gold() : at(n), badge ? 22 : 17, V(), true);
+    next.refs++;
+    if (readyText) dropText(readyText);
+    readyText = next;
   }
   const warmText = [];
   for (const light of [false, true]) {
@@ -1658,6 +1683,7 @@
   function cW() {
     const light = V();
     const i = warmText.findIndex((t) => t[3] === light);
+    if (!readyText && game.open && !cleared) primePerfect();
     if (i >= 0) {
       G(...warmText.splice(i, 1)[0]);
     } else if (warmSurfaces) {
@@ -1950,6 +1976,8 @@
     savedState = undefined;
     savedBest = 0;
     H.clear();
+    if (readyText) dropText(readyText);
+    readyText = null;
     attempts = hits = mastery = 0;
     showAccuracy();
     clearStreak();
