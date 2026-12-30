@@ -1541,7 +1541,7 @@
     pd = new Float32Array(N),
     ps = new Float32Array(N),
     pk = new Uint8Array(N),
-    pc = new Array(N);
+    particleSprite = new Array(N);
   const aF = [],
     am = [],
     av = [];
@@ -1580,7 +1580,7 @@
     pt[i] = 0;
     pd[i] = a;
     ps[i] = e;
-    pc[i] = c;
+    particleSprite[i] = f === 1 ? au(c) : aj(c);
     pk[i] = f;
     aL = Math.max(aL, clock + a * 1000 + 60);
   }
@@ -1784,13 +1784,12 @@
       }
       return;
     }
-    // A flash replaces the whole transparent frame, including pixels outside the sprite.
-    if (Z > 0) previousBand = 0;
-    else clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN), fs * 1.4, 70) + 6);
+    // Clear first so the flash can use normal blending. Canvas 'copy'
+    // can trigger a full-surface composite on every frame of a streak.
+    clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN), fs * 1.4, 70) + 6);
     cq = !0;
     const n = bt > 0 || z > 0 ? gold() : ao > 0 ? PAL()[Math.floor(f / 150) % 4] : at();
     if (Z > 0) {
-      ctx.globalCompositeOperation = 'copy';
       const R = Math.max(120, Math.min(F * 0.6, aB * 0.8));
       ctx.globalAlpha = Math.min(1, Z) * 0.5 * g;
       ctx.drawImage(aj(ad), aK - R, aN - R, R * 2, R * 2);
@@ -1861,11 +1860,13 @@
         release(am, i);
         continue;
       }
+      const radius = 8 + (1 - Math.pow(1 - p, 3)) * fs * 2.4;
+      if (r.x + radius < -3 || r.x - radius > F + 3) continue;
       ctx.globalAlpha = (1 - p) * 0.9 * g;
       ctx.strokeStyle = r.c;
       ctx.lineWidth = r.w * (1 - p * 0.5);
       ctx.beginPath();
-      ctx.arc(r.x, r.y, 8 + (1 - Math.pow(1 - p, 3)) * fs * 2.4, 0, 6.283);
+      ctx.arc(r.x, r.y, radius, 0, 6.283);
       ctx.stroke();
     }
     if (f < aL) {
@@ -1879,8 +1880,11 @@
         px[i] += pvx[i] * o;
         py[i] += pvy[i] * o;
         const s = ps[i] * (1 - p * 0.6);
+        // Keep simulating offscreen particles so they can re-enter unchanged.
+        if (px[i] + s < -1 || px[i] - s > F + 1 ||
+            py[i] + s < -headroom - 1 || py[i] - s > canvasHeight - headroom + 1) continue;
         ctx.globalAlpha = (1 - p) * (celebration > 0 && pk[i] === 1 ? 1 : g);
-        ctx.drawImage(pk[i] === 1 ? au(pc[i]) : aj(pc[i]), px[i] - s, py[i] - s, s * 2, s * 2);
+        ctx.drawImage(particleSprite[i], px[i] - s, py[i] - s, s * 2, s * 2);
       }
     }
     ctx.globalCompositeOperation = $6;
