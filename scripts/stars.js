@@ -704,6 +704,42 @@
     r.x = r.origin + offset;
     r.tr.style.transform = 'translate3d(' + offset + 'px,0,0)';
   }
+  // At constant speed the browser owns translation. Sample its timeline for
+  // both scoring and FX, without reading layout or rewriting transforms.
+  let ribbonSpeed = 0;
+  function sampleRows(skip = 0) {
+    if (!ribbonSpeed) return;
+    for (const r of l) {
+      if (skip && r.motion.startTime != null) r.motion.startTime += skip;
+      const phase = (r.phase + r.motion.currentTime / r.period) % 1;
+      r.offset = (r.forward ? phase - 1 : -phase) * r.half;
+      r.x = r.origin + r.offset;
+    }
+  }
+  function stopRows() {
+    if (!ribbonSpeed) return;
+    ribbonSpeed = 0;
+    for (const r of l) {
+      place(r, r.offset);
+      r.motion.cancel();
+      r.motion = null;
+    }
+  }
+  function coast() {
+    const speed = reverseFlip ? -vis : vis;
+    if (ribbonSpeed === speed) return;
+    stopRows();
+    ribbonSpeed = speed;
+    for (const r of l) {
+      r.forward = r.dir * speed > 0;
+      r.period = r.half * 1000 / vis;
+      r.phase = r.forward ? 1 + r.offset / r.half : -r.offset / r.half;
+      const strip = ['translate3d(0,0,0)', 'translate3d(' + -r.half + 'px,0,0)'];
+      r.motion = r.tr.animate({transform:r.forward ? strip.reverse() : strip},
+        {duration:r.period, iterations:Infinity, iterationStart:r.phase});
+      r.motion.startTime = document.timeline.currentTime;
+    }
+  }
   let headroom = 0, canvasHeight = 0, previousBand = 0;
   // Only the alignment pass stays within a narrow band. Clear the previous frame's
   // whole surface after a burst, a label, a resize or a full-screen flash.
@@ -717,6 +753,8 @@
   }
   const U = () => {
     if (!game.open || !B.clientWidth) return;
+    sampleRows();
+    stopRows();
     const d = l.map(r => r.half ? r.offset / r.half : r.dir < 0 ? 0 : -1);
     for (const r of l) r.tr.style.transform = 'none';
     F = B.clientWidth;
@@ -831,6 +869,7 @@
     }
   }
   function stopFrames() {
+    stopRows();
     cancelAnimationFrame(raf);
     raf = 0;
   }
@@ -1217,6 +1256,7 @@
     d.querySelector('small').textContent = next !== previous ? '★ NEW RANK · ' + next : '★ ' + previous;
     d.querySelector('strong').textContent = 'ASCENSION ' + ac;
     d.querySelector('span').textContent = 'COMPLETE';
+    stopRows();
     celebration = 1;
     celebrationAge = 0;
     celebrationBurst = 0;
@@ -1251,6 +1291,7 @@
       }
       return 'cool';
     }
+    sampleRows();
     const a = aE();
     releasePairs(a);
     const b = Y(l[0].x, l[1].x, a);
@@ -1713,7 +1754,7 @@
   }
   function ch(t) {
     raf = 0;
-    if (!ar || !game.open || document.hidden || showing) return;
+    if (!ar || !game.open || document.hidden || showing) return stopFrames();
     const elapsed = Math.max(0, t - cp) / 1000;
     cp = t;
     // Keep an isolated late frame to one normal step, even at 90/120 Hz.
@@ -1735,7 +1776,10 @@
       }
     }
     clock += a * 1000;
-    if (!celebration && a) {
+    // Keep normal compositor frames continuous. Discard a long suspension
+    // using the same time budget as the game clock.
+    if (ribbonSpeed) sampleRows(elapsed > 0.08 && stalled ? (elapsed - a) * 1000 : 0);
+    else if (!celebration && a) {
       const travel = vis * a * (reverseFlip ? -1 : 1);
       for (const r of l) place(r, r.offset + r.dir * travel);
     }
@@ -1744,6 +1788,9 @@
       if (Math.abs(vis - S) < 0.3) vis = S;
     }
     aU(a);
+    // Keep the original acceleration curve and never retime an animation per frame.
+    if (celebration || vis !== S) stopRows();
+    else coast();
     if (stalled && fading) syncFade();
     da(a);
     if (
@@ -1782,6 +1829,7 @@
     u = 0;
     aT = 20 + Math.floor(Math.random() * 12);
     setSky();
+    stopRows();
     vis = S = ba;
     cadence = 1 / 60;
     frameScale = 1;
