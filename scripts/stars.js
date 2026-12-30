@@ -3,12 +3,10 @@
   const $0 = '#ffdf65',
     $1 = 'translate3d(0,0,0)',
     $2 = 'visibilitychange',
-    $3 = '--d',
     $4 = 'METEOR SHOWER',
     $5 = 'canvas',
     $6 = 'source-over',
-    $7 = '#c6ff3d',
-    $8 = 'var(--a)';
+    $7 = '#c6ff3d';
   const B = document.getElementById('star-sync');
   if (!B) return;
   const game = B.closest('dialog');
@@ -26,7 +24,6 @@
   const bB = 100,
     bb = 0.5,
     br = 3;
-  const aQ = [$8, 'var(--y0)', 'var(--p)', 'var(--vg)'];
   const cc = [$7, '#00c2ff', '#ff4fd8', '#7b5cff'];
   const cd = ['#3a5f0b', '#0077b6', '#c41e8a', '#5a38e8'];
   const bg = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
@@ -47,24 +44,25 @@
   try {
     bD = +localStorage.getItem(aR) || 0;
   } catch (_) {}
-  const aq = () => {
-    let c = '';
-    for (const b of bC) if (H.has(b.id)) c = b.label;
-    return c;
-  };
+  function remember(id) {
+    if (H.has(id)) return false;
+    H.add(id);
+    try {
+      localStorage.setItem(KEY, JSON.stringify([...H]));
+    } catch (_) {}
+    return true;
+  }
   B.innerHTML =
-    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ss-loss" aria-hidden="true"></span><i><span class="ss-glint"></span></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ribbon-hint" id="ribbon-hint" aria-live="polite">★ Match the stars</div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
+    '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ss-loss" aria-hidden="true"></span><i><span class="ss-glint"></span></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
   const cvs = B.querySelector('canvas.fx'),
     ctx = cvs.getContext('2d');
   const hud = B.querySelector('.hud'),
     sc = hud.querySelector('b'),
     bar = hud.querySelector('i'),
     aS = hud.querySelector('.bdg'),
-    bE = B.querySelector('#ribbon-hint'),
     meter = hud.querySelector('.meter'),
     loss = meter.firstElementChild,
     level = hud.querySelector('.ss-level');
-  aS.textContent = aq();
   const I = [
     { name: 'Classic', color: $7, window: 1, rate: 1, gain: 1 },
     { name: 'Rush', color: '#ff9f43', window: 1, rate: 1.6, gain: 2 },
@@ -91,10 +89,7 @@
     celebration = 0,
     celebrationAge = 0,
     celebrationBurst = 0;
-  const ax = {
-    mystery: { name: 'Mystery', color: '#bdbdbd', glyph: '?' },
-    purity: { name: 'Purity', color: '#ffffff', glyph: '○' },
-  };
+  const ax = { mystery:'?', purity:'○' };
   const co = ['★', 'ϟ', '☆', '✖', '✷', '✵', '⇄'];
   let O = 'core',
     u = 0;
@@ -178,7 +173,7 @@
       }
       return;
     }
-    if (z <= 0) meteorCooldown = Math.max(0, meteorCooldown - a);
+    if (z <= 0 && meteorCooldown > 0) meteorCooldown = Math.max(0, meteorCooldown - a);
     bu(a);
     if (ab > 0) {
       ab -= a;
@@ -226,7 +221,6 @@
     D();
   }
   let ay = 0,
-    ce = 0,
     S = ba,
     vis = ba,
     medals = 0, qualified = 0,
@@ -236,9 +230,7 @@
     mastery = 0,
     T = 0,
     A = 0,
-    on = !1,
-    az = !1,
-    aA = 0,
+    best = 0,
     cp = 0, clock = 0, cadence = 1 / 60,
     raf = 0,
     bJ = null;
@@ -279,23 +271,29 @@
     for (let i = ranks.length - 1; i > 0; i--) if (n >= ranks[i][2]) return ranks[i];
     return ranks[0];
   }
-  const target = () => Math.min(300, Math.round(100 + 12 * Math.sqrt(ac)));
-  const precision = () => 1 - Math.min(0.25, 0.05 * Math.log2(1 + ac));
-  const be = () => rank()[0];
-  let cleared = false;
+  // Share one immutable set of difficulty values throughout an ascension.
+  let difficultyCache;
+  function difficulty() {
+    if (difficultyCache?.cycle !== ac) {
+      difficultyCache = {
+        cycle: ac,
+        points: Math.min(300, Math.round(100 + 12 * Math.sqrt(ac))),
+        tolerance: 1 - Math.min(0.25, 0.05 * Math.log2(1 + ac)),
+        speed: 1 + Math.min(0.52, 0.08 * Math.min(ac, 4) + 0.04 * Math.log2(1 + Math.max(0, ac - 4))),
+      };
+    }
+    return difficultyCache;
+  }
+  let cleared = false, savedState, savedBest = bD;
   function E() {
     if (cleared) return;
     try {
-      localStorage.setItem(
-        cA,
-        JSON.stringify({ cycle: ac, skyId, tone, score: T, prog: ay, taps, attempts, hits, mastery, medals, qualified }),
-      );
+      const state = JSON.stringify({ cycle: ac, skyId, tone, score: T, prog: ay, taps, attempts, hits, mastery, medals, qualified });
+      if (state === savedState) return;
+      localStorage.setItem(cA, state);
+      savedState = state;
     } catch (_) {}
   }
-  addEventListener('pagehide', E);
-  document.addEventListener($2, () => {
-    if (document.hidden) E();
-  });
   let ar = !1,
     q = RM ? 0.5 : 1,
     frameScale = 1,
@@ -317,8 +315,6 @@
     sx = 1,
     sy = 1,
     fs = 40,
-    y0 = 0,
-    y1 = 0,
     aN = 0;
   const V = () => document.documentElement.dataset.theme === 'light';
   // Save the look and sound of this ascension across reloads.
@@ -345,7 +341,8 @@
     sky = skies[skyId];
     pitch = rare ? 1.25 : [1, 0.944, 1.122, 1.059, 0.891, 1.189, 0.841][tone];
     B.classList.toggle('prismatic', rare);
-    for (let i = 0; i < 4; i++) B.style.setProperty('--star' + i, sky[V() ? 1 : 0][i]);
+    const palette = sky[V() ? 1 : 0];
+    for (let i = 0; i < 4; i++) B.style.setProperty('--star' + i, palette[i]);
   }
   setSky();
   const lightModes = ['#3a5f0b', '#a14a00', '#5940b0', '#b51e40', '#926000', '#7045a6', '#00628a'];
@@ -798,14 +795,12 @@
     // One fade surface per ribbon. The original glyphs still define hit positions.
     const ghosts = document.createElement('div');
     ghosts.className = 'ss-ghosts';
-    ghosts.style.display = 'none';
-    c.classList.add('ss-grouped');
     ghosts.setAttribute('aria-hidden', 'true');
     ghosts.innerHTML = '<b>★</b>'.repeat(c.childElementCount / 2);
     c.append(ghosts);
     return { row: b, tr: c, ghosts, dir: k ? 1 : -1, stars: [], half: 0, offset: 0 };
   });
-  // The rendered transform is also the position used by pointer and keyboard input.
+  // Keep scoring and FX on the rendered timeline.
   function place(r, offset) {
     if (offset > 0) offset -= r.half;
     else if (offset < -r.half) offset += r.half;
@@ -813,8 +808,7 @@
     r.x = r.origin + offset;
     r.tr.style.transform = 'translate3d(' + offset + 'px,0,0)';
   }
-  // At constant speed the browser owns translation. Sample its timeline for
-  // both scoring and FX, without reading layout or rewriting transforms.
+  // Reuse each native animation until the strip is resized.
   let ribbonSpeed = 0;
   function sampleRows(skip = 0) {
     if (!ribbonSpeed) return;
@@ -831,7 +825,6 @@
     for (const r of l) {
       place(r, r.offset);
       r.motion.cancel();
-      r.motion = null;
     }
   }
   function coast() {
@@ -843,9 +836,10 @@
       r.forward = r.dir * speed > 0;
       r.period = r.half * 1000 / vis;
       r.phase = r.forward ? 1 + r.offset / r.half : -r.offset / r.half;
-      const strip = ['translate3d(0,0,0)', 'translate3d(' + -r.half + 'px,0,0)'];
-      r.motion = r.tr.animate({transform:r.forward ? strip.reverse() : strip},
-        {duration:r.period, iterations:Infinity, iterationStart:r.phase});
+      const timing = {duration:r.period, iterationStart:r.phase, direction:r.forward ? 'reverse' : 'normal'};
+      if (r.motion) r.motion.effect.updateTiming(timing);
+      else r.motion = r.tr.animate({transform:[$1, 'translate3d(' + -r.half + 'px,0,0)']},
+        {...timing, iterations:Infinity});
       r.motion.startTime = document.timeline.currentTime;
     }
   }
@@ -898,8 +892,6 @@
     bN = Math.max(24, b.offsetTop + b.offsetHeight * 0.75 - aM);
     bk = Math.min(34, Math.max(24, a.offsetHeight * 0.34)) * (aG ? 1.3 : 1);
     aN = (a.offsetTop + b.offsetTop + b.offsetHeight) / 2;
-    y0 = a.offsetTop + (a.offsetHeight - fs * 0.16) / 2;
-    y1 = b.offsetTop + (b.offsetHeight - fs * 0.16) / 2;
     l.forEach((r, i) => {
       const f = r.tr.getBoundingClientRect(),
         k = r.tr.querySelector('em'),
@@ -915,15 +907,17 @@
         Number.isFinite(m.actualBoundingBoxLeft) &&
         Number.isFinite(m.actualBoundingBoxRight) &&
         m.actualBoundingBoxLeft + m.actualBoundingBoxRight > 0;
-      const o = document.createRange();
-      o.selectNode(k.lastChild);
-      const e = o.getBoundingClientRect(),
-        p = k.firstElementChild.getBoundingClientRect().top;
-      const q = j ? -m.actualBoundingBoxLeft : 0,
-        l = j ? m.actualBoundingBoxRight : e.width;
+      let e, p;
+      if (j) p = k.firstElementChild.getBoundingClientRect().top;
+      else {
+        const range = document.createRange();
+        range.selectNode(k.lastChild);
+        e = range.getBoundingClientRect();
+      }
       r.top = j ? p - m.actualBoundingBoxAscent - f.top : e.top - f.top;
       r.bottom = j ? p + m.actualBoundingBoxDescent - f.top : e.bottom - f.top;
       r.center = (r.top + r.bottom) / 2;
+      r.motion = null;
       r.half = f.width / 2;
       // Canvas and ribbons move together, including during a resize.
       r.origin = f.left - c.left;
@@ -938,6 +932,9 @@
         if (n.tagName === 'EM') r.baseStars.push(center);
       }
       r.stars = z > 0 ? r.allStars : r.baseStars;
+    });
+    // Finish both geometry reads before writing any ghost positions.
+    l.forEach((r, i) => {
       r.baseStars.forEach((x, index) => {
         r.ghosts.children[index].style.left = x + 'px';
       });
@@ -984,7 +981,7 @@
   }
   function cu() {
     if (!ar || !game.open || document.hidden || showing || book) return stopFrames();
-    if (on && !raf) {
+    if (!raf) {
       sampleTime = sampleFrames = 0;
       if (fading) syncFade();
       cp = performance.now();
@@ -1090,45 +1087,25 @@
     return e;
   }
   const aE = () =>
-    Math.max(aG ? 22 : 11, Math.max(bk * (1 - Math.min(0.35, A * 0.012)), vis * 0.16) * precision()) *
+    Math.max(aG ? 22 : 11, Math.max(bk * (1 - Math.min(0.35, A * 0.012)), vis * 0.16) * difficulty().tolerance) *
     I[M].window *
     (z > 0 ? 1.6 : 1);
-  function bz() {
-    clearTimeout(aA);
-    B.classList.add('on');
-    bE.classList.remove('show');
-  }
-  function an() {
-    if (az) return;
-    az = !0;
-    bE.classList.add('show');
-    aA = setTimeout(bz, 1300);
-  }
   function Q() {
-    const v =
-      (ba + (cP - ba) * Math.pow(ay / bB, 0.7)) *
-      (1 + Math.min(0.52, 0.08 * Math.min(ac, 4) + 0.04 * Math.log2(1 + Math.max(0, ac - 4))));
+    const v = (ba + (cP - ba) * Math.pow(ay / bB, 0.7)) * difficulty().speed;
     return (v / Math.hypot(1, v / (6 * fs * K))) * frameScale * I[M].rate;
   }
   function cE(d) {
     const a = ay;
     const amount = Math.min(d * I[M].gain, z > 0 ? Math.max(0, 2 - tapProgress) : Infinity);
     tapProgress += amount;
-    ay += (amount * 100) / target();
+    ay += (amount * 100) / difficulty().points;
     if (ay >= bB - 1e-9) ay = bB; // Avoid one extra tap from percentage rounding.
     S = Q();
     let r = null;
     for (const b of bC)
       if (a < b.streak && ay >= b.streak && b.streak < bB) {
-        const c = !H.has(b.id);
-        H.add(b.id);
-        r = { label: b.label, isNew: c };
+        r = { label: b.label, isNew: remember(b.id) };
       }
-    if (r) {
-      try {
-        localStorage.setItem(KEY, JSON.stringify([...H]));
-      } catch (_) {}
-    }
     return r;
   }
   const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
@@ -1137,7 +1114,6 @@
   accuracy.innerHTML = '<strong></strong> ACCURACY';
   hud.append(accuracy);
   const percent = accuracy.firstElementChild;
-  // Rewind short HUD effects instead of stacking a new animation for each input.
   function replay(animation) {
     animation.currentTime = 0;
     animation.play();
@@ -1149,6 +1125,7 @@
     const text = attempts ? value.toFixed(1) + '%' : '—';
     if (percent.textContent !== text) percent.textContent = text;
     if (!earned || attempts < 10) return;
+    if (value <= mastery) return;
     const milestone = accuracyMarks.find((mark) => value >= mark);
     if (!milestone || milestone <= mastery) return;
     mastery = milestone;
@@ -1174,12 +1151,19 @@
         easing: 'cubic-bezier(.2,.8,.2,1)',
       });
   }
+  let shownLevel = -1, shownProgress = -1;
   function X() {
-    bar.style.transform = `scaleX(${(ay / bB).toFixed(4)})`;
-    meter.setAttribute('aria-valuenow', Math.floor(ay));
-    const current = String(ac + 1), name = rank()[0];
-    if (level.textContent !== current) level.textContent = current;
-    if (aS.textContent !== name) aS.textContent = name;
+    if (shownProgress !== ay) {
+      bar.style.transform = `scaleX(${(ay / bB).toFixed(4)})`;
+      if (Math.floor(shownProgress) !== Math.floor(ay)) meter.setAttribute('aria-valuenow', Math.floor(ay));
+      shownProgress = ay;
+    }
+    if (shownLevel !== ac) {
+      shownLevel = ac;
+      level.textContent = ac + 1;
+      const name = rank()[0];
+      if (aS.textContent !== name) aS.textContent = name;
+    }
   }
   const shakes = new Map();
   const cF = (b, a) => {
@@ -1196,21 +1180,21 @@
       { duration: 320, easing: 'ease-out' },
     ));
   };
-  let glyphState = '';
+  // Only the offered power-up changes the ribbon glyphs.
+  const glyphs = l[1].tr.querySelectorAll('em');
+  let glyphState = 0;
   function D() {
-    const p = I[M];
-    hud.style.setProperty($3, modeColor(M));
-    const key = [V(), z > 0, ao > 0, bs >= aI, O, aw].join('|');
+    const offer = z > 0 || ao > 0 || bs < aI ? 0 : O === 'core' ? aw : O === 'purity' ? 7 : 8;
+    const key = offer && (V() ? -offer : offer);
     if (key === glyphState) return;
     glyphState = key;
-    const b = l[1].tr.querySelectorAll('em');
-    b.forEach((c, j) => {
-      const d = aV(j),
-        a = d === 'core' ? { color: modeColor(aw), glyph: co[aw] } : ax[d];
-      c.classList.toggle('special', !!a);
-      c.style.color = a ? (d === 'core' ? modeColor(aw) : specialColor(d)) : '';
-      c.style.textShadow = '';
-      c.lastChild.textContent = a ? a.glyph : '★';
+    glyphs.forEach((c, j) => {
+      const d = aV(j);
+      if (!d && !c.classList.contains('special')) return;
+      const glyph = !d ? '★' : d === 'core' ? co[aw] : ax[d];
+      c.classList.toggle('special', !!d);
+      c.style.color = !d ? '' : d === 'core' ? modeColor(aw) : specialColor(d);
+      if (c.lastChild.data !== glyph) c.lastChild.data = glyph;
     });
   }
   function hit(x, y, f, b, c) {
@@ -1226,7 +1210,6 @@
     const d = (bt ? 2 : 1) * (z > 0 ? 2 : 1);
     const g = f <= b * 0.38;
     if (g) {
-      hud.style.setProperty($3, aQ[Math.floor(A / 3) % 4]);
       const multiplier = 1 + Math.floor(A / 5);
       T += Math.round(multiplier * I[M].gain) * d;
       const a = cE(Math.min(3, multiplier));
@@ -1244,10 +1227,7 @@
       ai(x, y, '+' + (T - e), bt > 0 ? gold() : bX(), !1, !1);
       bl(Math.max(0, A - 1), !1, !1);
     }
-    if (T > bD) {
-      bD = T;
-      queueSave();
-    }
+    if (T > bD) bD = T;
   }
   let lossFlash, glint;
   function shine() {
@@ -1262,6 +1242,7 @@
     }
   }
   function clearStreak() {
+    best = Math.max(best, A);
     if (A >= 5) delete meter.dataset.streak;
     A = 0;
     glint?.cancel();
@@ -1281,8 +1262,7 @@
       { opacity: 1, transform: previous, offset: 0.58 },
       { opacity: 0, transform: previous }
     ], 580);
-    hud.style.setProperty($3, modeColor(M));
-    ay = Math.max(0, ay - (br * 100) / target());
+    ay = Math.max(0, ay - (br * 100) / difficulty().points);
     S = Q();
     const b = cr();
     ad = b;
@@ -1302,7 +1282,6 @@
     bl(0, !0);
     aO(22);
     X();
-    queueSave();
   }
   function bo() {
     const a = bO();
@@ -1337,14 +1316,8 @@
     }
   }
   function ca() {
-    const P = PAL(),
-      f = be(),
-      b = ac === 0;
-    H.add('eternal');
-    aS.textContent = aq();
-    try {
-      localStorage.setItem(KEY, JSON.stringify([...H]));
-    } catch (_) {}
+    const P = PAL(), b = ac === 0;
+    remember('eternal');
     for (let i = 0; i < 6; i++) {
       const x = F * (0.08 + i * 0.168),
         c = P[i % 4];
@@ -1376,7 +1349,8 @@
       d = B.querySelector('.ss-celebration');
     d.querySelector('small').textContent = next !== previous ? '★ NEW RANK · ' + next : '★ ' + previous;
     d.querySelector('strong').textContent = 'ASCENSION ' + ac;
-    d.querySelector('span').textContent = 'COMPLETE';
+    d.querySelector('span').textContent = best >= 3 ? 'COMPLETE · BEST STREAK ×' + best : 'COMPLETE';
+    best = 0;
     stopRows();
     celebration = 1;
     celebrationAge = 0;
@@ -1389,8 +1363,10 @@
     saveQueued = false;
     if (cleared) return;
     E();
+    if (savedBest === bD) return;
     try {
       localStorage.setItem(aR, bD);
+      savedBest = bD;
     } catch (_) {}
   }
   function queueSave() {
@@ -1428,8 +1404,10 @@
     for (const p of b) claimed.push({ top: slot(l[0], p.i), bottom: slot(l[1], p.j), radius: a });
     if (b.some((p) => p.diff <= a * 0.38)) {
       A++;
-      if (A === 5 || A === 10 || A === 20) meter.dataset.streak = A;
-      if (A >= 20) shine();
+      if (A === 5 || A === 10 || A === 20) {
+        meter.dataset.streak = A;
+        shine();
+      } else if (A > 20) shine();
     }
     const normal = z <= 0 && !ao;
     let c = !1;
@@ -1447,25 +1425,15 @@
       floatText(G($4, gold(), 22), ah(b[0].x), aN - 45 * labelScale, 2);
       bo();
     }
-    X();
+    if (ay >= bB) ca();
+    else X();
     D();
-    if (ay >= bB) {
-      ca();
-      D();
-    }
-    queueSave();
     return 'hit';
   }
   new MutationObserver(() => {
     setSky();
-    if (on) D();
+    D();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  function bW() {
-    on = !0;
-    S = Q();
-    an();
-    cu();
-  }
   game.addEventListener('close', flushSave);
   function cl(x, y) {
     // Count physical inputs before scoring, including misses and celebration taps.
@@ -1475,7 +1443,6 @@
       floatText(G(compact.format(taps) + ' TAPS ★', gold(), 15, V(), true), F / 2, aN - 20 * labelScale, 1, -0.25);
     showTaps(true);
     queueSave();
-    if (!on) return bW();
     if (showing) {
       earn();
       return;
@@ -1512,7 +1479,6 @@
     { passive: true },
   );
   B.addEventListener('contextmenu', (e) => e.preventDefault());
-  // The dialog can temporarily own focus during lazy loading and on reopen.
   function focusGame() {
     if (game.open) {
       B.focus({ preventScroll: true });
@@ -1690,7 +1656,8 @@
   ];
   let warmSurfaces = 6;
   function cW() {
-    const i = warmText.findIndex((t) => t[3] === V());
+    const light = V();
+    const i = warmText.findIndex((t) => t[3] === light);
     if (i >= 0) {
       G(...warmText.splice(i, 1)[0]);
     } else if (warmSurfaces) {
@@ -1934,7 +1901,7 @@
       sampleFrames++;
       if (sampleTime >= 1.5) {
         const scale = Math.min(1, (0.024 * sampleFrames) / sampleTime);
-        if (scale === 1 || Math.abs(scale - frameScale) >= 0.05) {
+        if (scale !== frameScale && (scale === 1 || Math.abs(scale - frameScale) >= 0.05)) {
           frameScale = scale;
           S = Q();
         }
@@ -1954,7 +1921,6 @@
       if (Math.abs(vis - S) < 0.3) vis = S;
     }
     aU(a);
-    // Keep the original acceleration curve and never retime an animation per frame.
     if (celebration || vis !== S) stopRows();
     else coast();
     if (stalled && fading) syncFade();
@@ -1981,11 +1947,13 @@
     medals = qualified = tier = 0;
     claimed.length = 0;
     cleared = true;
+    savedState = undefined;
+    savedBest = 0;
     H.clear();
     attempts = hits = mastery = 0;
     showAccuracy();
     clearStreak();
-    taps = T = bD = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
+    best = taps = T = bD = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
     displayPins();
     z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
     reverseFlip = false;
@@ -2007,7 +1975,6 @@
     aJ(0);
     bd(false);
     clearTimer();
-    aS.textContent = rank()[0];
     showTaps(false);
     X();
     cu();
@@ -2015,8 +1982,10 @@
   addEventListener('starsync:reset', resetProgress);
   addEventListener('storage', (e) => {
     if (e.key === cA && e.newValue === null) resetProgress();
+    else if (e.key === cA) savedState = undefined;
   });
   // Opening the game dialog counts as the start action.
-  bW();
-  bz();
+  S = Q();
+  B.classList.add('on');
+  cu();
 })();
