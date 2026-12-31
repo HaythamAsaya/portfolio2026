@@ -91,8 +91,12 @@
     celebrationBurst = 0;
   const ax = { mystery:'?', purity:'○' };
   const co = ['★', 'ϟ', '☆', '✖', '✷', '✵', '⇄'];
-  let O = 'core',
-    u = 0;
+  let O = 'core', offerId = -1, offerEntered = false, offerDir = 0;
+  // Logical IDs refer to one repeating half of a track. Odd IDs are
+  // permanent glyphs, even IDs are temporary Meteor Shower targets.
+  let relayRow = -1, relayId = -1, charge = 0, chain = 0, rescueX = -1, nextRescue = 0;
+  const relaySprites = [];
+  const cyan = '#39edff', relayInk = () => V() ? '#006d86' : cyan;
   // Draw without replacement. Exclude the last offer across bag boundaries.
   const powers = [1, 2, 3, 4, 5, 6, 'mystery', 'purity'];
   let remaining = 0;
@@ -110,14 +114,44 @@
     O = typeof a === 'number' ? 'core' : a;
     if (O === 'core') aw = a;
     aI = bs + 4;
-    u = 0;
+    offerId = -1;
+    offerEntered = false;
+    D();
   }
-  function bu(a) {
-    if (z > 0 || ao > 0 || bs < aI) return;
-    if (u <= 0) u = 7;
-    u -= a;
-    if (u <= 0) {
-      af();
+  function direction(row) {
+    return reverseFlip ? -l[row].dir : l[row].dir;
+  }
+  // Arm one glyph outside the viewport. Keep it through a reversal if it
+  // has entered. The outgoing copy must clear the edge before retirement.
+  function moveOffer() {
+    const row = l[1], dir = direction(1), pad = fs * 0.65;
+    if (!row.half) return;
+    if (offerId >= 0) {
+      const x = position(row, offerId);
+      const visible = x <= F + pad || x >= row.half - pad;
+      if (visible) offerEntered = true;
+      else if (offerEntered) {
+        af();
+        return;
+      } else if (offerDir !== dir || z > 0 || ao) {
+        offerId = -1;
+        D();
+      }
+    }
+    if (offerId >= 0 || bs < aI || z > 0 || ao) return;
+    let nearest = Infinity;
+    for (let id = 1; id < row.allStars.length / 2; id += 2) {
+      const x = position(row, id);
+      if (x <= F + pad || x >= row.half - pad) continue;
+      const distance = dir > 0 ? row.half - x : x - F;
+      if (distance < nearest) {
+        nearest = distance;
+        offerId = id;
+      }
+    }
+    if (offerId >= 0) {
+      offerDir = dir;
+      offerEntered = false;
       D();
     }
   }
@@ -175,7 +209,7 @@
       return;
     }
     if (z <= 0 && meteorCooldown > 0) meteorCooldown = Math.max(0, meteorCooldown - a);
-    bu(a);
+    moveOffer();
     if (ab > 0) {
       ab -= a;
       if (ao && ab <= 3 && ab > 0) ending('phantom', ab);
@@ -208,17 +242,14 @@
     }
   }
   function aV(j) {
-    const n = l[1].stars.length / 2;
-    j = j % n;
-    if (z > 0 || ao > 0) return '';
-    if (bs >= aI && j % 3 === 1) return O;
-    return '';
+    return offerId >= 0 && slot(l[1], j) === offerId ? O : '';
   }
   function bd(a) {
     B.classList.toggle('meteor', a);
     B.classList.remove('meteor-ending');
     if (!a && countdown) clearTimer();
     for (const r of l) r.stars = a ? r.allStars : r.baseStars;
+    if (!a && relayRow >= 0 && !(relayId & 1)) rescueRelay(position(l[relayRow], relayId));
     D();
   }
   let ay = 0,
@@ -882,6 +913,8 @@
     if (!game.open || !B.clientWidth) return;
     sampleRows();
     stopRows();
+    const oldWidth = F;
+    const oldX = relayRow >= 0 ? position(l[relayRow], relayId) : -1;
     const d = l.map(r => r.half ? r.offset / r.half : r.dir < 0 ? 0 : -1);
     for (const r of l) r.tr.style.transform = 'none';
     F = B.clientWidth;
@@ -965,6 +998,11 @@
       });
       place(r, d[i] * r.half);
     });
+    if (relayRow >= 0 && oldWidth > 0) {
+      const now = position(l[relayRow], relayId);
+      // A viewport change should not count as dropping the relay.
+      if (now <= 0 || now >= F) rescueRelay(oldX * F / oldWidth);
+    }
     S = Q();
   };
   U();
@@ -1125,11 +1163,12 @@
     const v = (ba + (cP - ba) * Math.pow(ay / bB, 0.7)) * difficulty().speed;
     return (v / Math.hypot(1, v / (6 * fs * K))) * frameScale * I[M].rate;
   }
-  function cE(d) {
+  function cE(d, relayBonus = 0) {
     const a = ay;
     const amount = Math.min(d * I[M].gain, z > 0 ? Math.max(0, 2 - tapProgress) : Infinity);
     tapProgress += amount;
-    ay += (amount * 100) / difficulty().points;
+    // Relay awards raw progression points, separate from the Meteor tap cap.
+    ay += ((amount + relayBonus) * 100) / difficulty().points;
     if (ay >= bB - 1e-9) ay = bB; // Avoid one extra tap from percentage rounding.
     S = Q();
     let r = null;
@@ -1211,26 +1250,30 @@
   };
   // Only the offered power-up changes the ribbon glyphs.
   const glyphs = l[1].tr.querySelectorAll('em');
-  let glyphState = 0;
+  let drawnId = -1, drawnColor = '';
   function D() {
-    const offer = z > 0 || ao > 0 || bs < aI ? 0 : O === 'core' ? aw : O === 'purity' ? 7 : 8;
-    const key = offer && (V() ? -offer : offer);
-    if (key === glyphState) return;
-    glyphState = key;
-    glyphs.forEach((c, j) => {
-      const d = aV(j);
-      if (!d && !c.classList.contains('special')) return;
-      const glyph = !d ? '★' : d === 'core' ? co[aw] : ax[d];
-      c.classList.toggle('special', !!d);
-      c.style.color = !d ? '' : d === 'core' ? modeColor(aw) : specialColor(d);
-      if (c.lastChild.data !== glyph) c.lastChild.data = glyph;
-    });
+    const color = offerId < 0 ? '' : O === 'core' ? modeColor(aw) : specialColor(O);
+    if (offerId === drawnId && color === drawnColor) return;
+    const copies = glyphs.length / 2;
+    // Touch only the two copies of the changed glyph, never the whole track.
+    function paint(id, on) {
+      for (let i = (id - 1) / 2; i < glyphs.length; i += copies) {
+        const el = glyphs[i];
+        el.classList.toggle('special', on);
+        el.style.color = on ? color : '';
+        el.lastChild.data = on ? (O === 'core' ? co[aw] : ax[O]) : '★';
+      }
+    }
+    if (drawnId >= 0 && drawnId !== offerId) paint(drawnId, false);
+    if (offerId >= 0) paint(offerId, true);
+    drawnId = offerId;
+    drawnColor = color;
   }
   function perfectText(n, points, badge) {
     if (badge) return `NEW ${badge}! +${points}`;
     return n >= 3 ? `PERFECT ×${n} +${points}` : `PERFECT +${points}`;
   }
-  function hit(x, y, f, b, c) {
+  function hit(x, y, f, b, c, transfer = false) {
     bs++;
     const e = T;
     if (c && !ao) {
@@ -1242,19 +1285,21 @@
 
     const d = (bt ? 2 : 1) * (z > 0 ? 2 : 1);
     const g = f <= b * 0.38;
+    const bonus = transfer ? relayPoints(chain) : 0;
     if (g) {
       const multiplier = 1 + Math.floor(A / 5);
       T += Math.round(multiplier * I[M].gain) * d;
-      const a = cE(Math.min(3, multiplier));
+      const a = cE(Math.min(3, multiplier), bonus);
       const h = perfectText(A, T - e, a?.isNew && a.label);
       ai(x, y, h, bt > 0 ? gold() : at(), !!a, !0);
       bl(A - 1, !1, A >= 5);
     } else {
       T += d;
-      cE(bb);
+      cE(bb, bonus);
       ai(x, y, '+' + (T - e), bt > 0 ? gold() : bX(), !1, !1);
       bl(Math.max(0, A - 1), !1, !1);
     }
+    if (transfer) signalRelay(x, bonus);
     if (T > bD) bD = T;
   }
   let lossFlash, glint;
@@ -1377,7 +1422,8 @@
       meteorCooldown = 25;
       bd(!1);
     }
-    af();
+    // A visible offer and the relay both stay on their frozen glyphs.
+    if (offerId < 0) af();
     ay = 0;
     S = Q();
     clearStreak();
@@ -1462,13 +1508,24 @@
         shine();
       } else if (A > 20) shine();
     }
+    // Resolve against the incoming carrier once, even on multi-pair taps.
+    const carrying = relayRow >= 0 || rescueX >= 0;
     const normal = z <= 0 && !ao;
-    let c = !1;
+    let c = !1, transferred = false;
     for (const p of b) {
       const d = !c ? p.kind : '';
       if (d) c = !0;
-      hit(p.x, aN, p.diff, a, d);
+      const transfer = carrying && relayRow >= 0 && !transferred &&
+        slot(l[relayRow], relayRow ? p.j : p.i) === relayId;
+      if (transfer) {
+        transferred = true;
+        relayRow = 1 - relayRow;
+        relayId = slot(l[relayRow], relayRow ? p.j : p.i);
+        chain++;
+      }
+      hit(p.x, aN, p.diff, a, d, transfer);
     }
+    if (!carrying && perfect) startRelay(b, a);
     if (normal && !ao && meteorCooldown <= 0) meteorTaps++;
     if (normal && !ao && meteorCooldown <= 0 && meteorTaps >= aT && ay < bB) {
       z = 8;
@@ -1492,7 +1549,10 @@
   game.addEventListener('close', flushSave);
   function cl(x, y) {
     // Read the native timeline before changing HUD text or starting effects.
-    if (!showing && !celebration) sampleRows();
+    if (!showing && !celebration) {
+      sampleRows();
+      checkRelay();
+    }
     // Count physical inputs before scoring, including misses and celebration taps.
     cleared = false;
     taps++;
@@ -1583,6 +1643,7 @@
     item.c = c;
     item.w = w;
     item.sp = sp;
+    item.rise = 34;
     list.push(item);
   }
   function release(list, i) {
@@ -1705,10 +1766,10 @@
     ae.set(a, e);
     return e;
   }
-  // One speculative sprite, never a speculative score. A different mode,
+  // Speculative sprites, never a speculative score. A different mode,
   // bonus or theme simply misses the cache and uses the normal renderer.
   // Predict once per burst of inputs, independent of storage callbacks.
-  let readyText, perfectQueued = false;
+  let readyText, readyRelay, perfectQueued = false;
   function queuePerfect() {
     perfectQueued = true;
     warmNext();
@@ -1726,6 +1787,12 @@
     next.refs++;
     if (readyText) dropText(readyText);
     readyText = next;
+    // Keep at most one prospective relay label, in the existing sprite pool.
+    const count = chain + 1;
+    const label = relayRow >= 0 ? G(relayLabel(count, relayPoints(count)), relayInk(), 15, V(), true) : null;
+    if (label) label.refs++;
+    if (readyRelay) dropText(readyRelay);
+    readyRelay = label;
   }
   const warmText = [];
   for (const light of [false, true]) {
@@ -1825,6 +1892,7 @@
     warmNext();
   }
   prepareFeedback();
+  prepareRelay();
   for (let i = 0; i < 12; i++) spareEffects.push({});
   for (let i = 0; i < 4; i++) freePairs.push({});
   showTaps(false);
@@ -1881,6 +1949,152 @@
     }
     floatText(G(f, b, d ? 22 : 17, V(), e), ah(x), y, d ? 1 : 0.78);
   }
+  // STAR RELAY. Only the live session owns a chain; there is no record.
+  function resetRelay() {
+    relayRow = relayId = rescueX = -1;
+    nextRescue = 0;
+    charge = chain = 0;
+  }
+  // Both rows travel at the same speed. The next interception is halfway
+  // to an approaching star, including stars entering on the next copy.
+  function runway(row, id, permanent = false) {
+    const x = position(l[row], id), dir = direction(row);
+    if (x <= 0 || x >= F) return -1;
+    const room = dir > 0 ? F - x : x, other = l[1 - row], radius = aE();
+    const baseOnly = permanent || other.stars === other.baseStars;
+    for (let k = baseOnly ? 1 : 0; k < other.allStars.length / 2; k += baseOnly ? 2 : 1) {
+      let gap = dir * (position(other, k) - x);
+      if (gap < 0) gap += other.half;
+      if (gap <= radius || gap / 2 >= room - Math.min(12, fs / 3)) continue;
+      const top = row ? k : id, bottom = row ? id : k;
+      if (claimed.some(p => p.top === top && p.bottom === bottom)) continue;
+      return room;
+    }
+    return -1;
+  }
+  function startRelay(pairs, radius) {
+    let bestRoom = -1;
+    for (const p of pairs) {
+      if (p.diff > radius * 0.38) continue;
+      charge = Math.min(3, charge + 1);
+      if (charge < 3) continue;
+      for (let r = 0; r < 2; r++) {
+        const id = slot(l[r], r ? p.j : p.i);
+        const room = runway(r, id);
+        if (room > bestRoom) {
+          bestRoom = room;
+          relayRow = r;
+          relayId = id;
+        }
+      }
+    }
+    if (relayRow < 0) return; // Stay fully charged until a playable launch.
+    charge = chain = 0;
+    signalRelay(position(l[relayRow], relayId), 0);
+  }
+  function rescueRelay(x) {
+    // When a temporary target vanishes, prefer the nearest playable real star.
+    // On a very narrow board keep the chain pending until one comes into view.
+    let nearest = Infinity;
+    relayRow = relayId = -1;
+    rescueX = Math.max(0, Math.min(F, x));
+    for (let r = 0; r < 2; r++) {
+      for (let id = 1; id < l[r].allStars.length / 2; id += 2) {
+        const dist = Math.abs(position(l[r], id) - rescueX);
+        if (dist >= nearest || runway(r, id, true) < 0) continue;
+        nearest = dist;
+        relayRow = r;
+        relayId = id;
+      }
+    }
+    if (relayRow >= 0) rescueX = -1;
+  }
+  function checkRelay() {
+    if (rescueX >= 0) {
+      // Throttle retries on very narrow boards with no reachable star yet.
+      if (clock >= nextRescue) {
+        nextRescue = clock + 50;
+        rescueRelay(rescueX);
+      }
+      return;
+    }
+    if (relayRow < 0) return;
+    const row = l[relayRow], x = position(row, relayId);
+    if (x > 0 && x < F) return;
+    const edge = x > (row.half + F) / 2 ? 0 : F;
+    if (!RM) {
+      for (let i = -1; i <= 1; i++)
+        bZ(edge, row.y + row.center, edge ? -58 : 58, i * 55, 0.32, 4, cyan, 0);
+    }
+    resetRelay();
+  }
+  function relayPoints(n) {
+    return (n >= 10 ? 5 : n >= 5 ? 3 : n >= 3 ? 2 : 1) * (bt ? 2 : 1);
+  }
+  function relayLabel(n, bonus) {
+    return 'RELAY ×' + n + '  +' + bonus;
+  }
+  function signalRelay(x, bonus) {
+    const color = relayInk();
+    const text = bonus ? relayLabel(chain, bonus) : 'STAR RELAY';
+    const sp = G(text, color, 15, V(), bonus > 0);
+    const margin = Math.min(F / 2, sp.w * labelScale * 0.58);
+    // Give the carrier a clear path. Keep the chain above the first row
+    // and let score and power-up labels use the original flight path.
+    const y = l[0].y + l[0].top - 18 * labelScale;
+    floatText(sp, Math.max(margin, Math.min(F - margin, x)), y, 0.87);
+    av[av.length - 1].rise = 6;
+    if (!RM) effect(am, x, aN, 0, 0.34, color, 2);
+  }
+  function prepareRelay() {
+    // Small transparent sprites. The ring-only version keeps a power-up readable.
+    for (const light of [false, true]) {
+      const color = light ? '#006d86' : cyan;
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 144;
+      const g = cv.getContext('2d');
+      g.translate(72, 72);
+      const glow = g.createRadialGradient(0, 0, 12, 0, 0, 72);
+      glow.addColorStop(0, color + '22');
+      glow.addColorStop(0.35, color + '88');
+      glow.addColorStop(1, color + '00');
+      g.fillStyle = glow;
+      g.fillRect(-72, -72, 144, 144);
+      g.strokeStyle = color;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(0, 0, 39, 0, 2 * Math.PI);
+      g.stroke();
+      const full = document.createElement('canvas');
+      full.width = full.height = 144;
+      const h = full.getContext('2d');
+      h.drawImage(cv, 0, 0);
+      h.translate(72, 72);
+      h.strokeStyle = color;
+      h.lineWidth = 3;
+      h.fillStyle = '#fff';
+      h.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 13 : 31;
+        h.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      h.closePath();
+      h.stroke();
+      h.fill();
+      relaySprites.push(cv, full);
+    }
+    aj(cyan);
+    G('STAR RELAY', relayInk(), 15);
+  }
+  function drawRelay() {
+    const row = l[relayRow], x = position(row, relayId), y = row.y + row.center;
+    const radius = fs * 1.12;
+    const icon = relayRow === 1 && relayId === offerId ? 0 : 1;
+    painted(y, radius);
+    ctx.globalAlpha = celebration ? 0.58 : 1;
+    ctx.drawImage(relaySprites[(V() ? 2 : 0) + icon], x - radius, y - radius, radius * 2, radius * 2);
+    ctx.globalAlpha = 1;
+  }
   function da(o) {
     const L = V(),
       E = L ? $6 : 'lighter',
@@ -1896,7 +2110,7 @@
     bS(G, H);
     const D = BP.best < M;
     const transient = aF.length || am.length || av.length || Z > 0 || f < aL;
-    if (!D && !transient && !countdown) {
+    if (!D && !transient && !countdown && relayRow < 0) {
       if (cq) {
         clearEffects();
         cq = !1;
@@ -2021,6 +2235,7 @@
       }
     }
     ctx.globalCompositeOperation = $6;
+    if (relayRow >= 0) drawRelay();
     for (let i = av.length - 1; i >= 0; i--) {
       const m = av[i];
       if (countdown && m.t <= 0) clearCentre(m);
@@ -2036,9 +2251,9 @@
       const size = k * labelScale;
       const margin = m.sp.w * labelScale * 0.575;
       const x = labelScale === 1 ? m.x : Math.max(margin, Math.min(F - margin, m.x));
-      ctx.setTransform(size * sx, 0, 0, size * sy, x * sx, (m.y + headroom - p * 34) * sy);
+      ctx.setTransform(size * sx, 0, 0, size * sy, x * sx, (m.y + headroom - p * m.rise) * sy);
       const {cv, w, h} = m.sp;
-      painted(m.y - p * 34, size * h / 2);
+      painted(m.y - p * m.rise, size * h / 2);
       ctx.drawImage(cv, 0, 0, w * 2, h * 2, -w / 2, -h / 2, w, h);
     }
     if (countdownText && !celebration) {
@@ -2088,6 +2303,7 @@
       vis += (S - vis) * (1 - Math.exp(-a * cn));
       if (Math.abs(vis - S) < 0.3) vis = S;
     }
+    if (!celebration) checkRelay();
     aU(a);
     if (celebration) stopRows();
     else coast();
@@ -2103,7 +2319,9 @@
       Z <= 0
     ) {
       clearEffects();
-      cq = !1;
+      // Leave one static halo when the celebration loop sleeps.
+      if (relayRow >= 0) drawRelay();
+      cq = relayRow >= 0;
       return;
     }
     raf = requestAnimationFrame(ch);
@@ -2121,6 +2339,8 @@
     H.clear();
     if (readyText) dropText(readyText);
     readyText = null;
+    if (readyRelay) dropText(readyRelay);
+    readyRelay = null;
     queuePerfect();
     attempts = hits = mastery = 0;
     showAccuracy();
@@ -2133,7 +2353,9 @@
     aw = 1;
     O = 'core';
     aI = 4;
-    u = 0;
+    offerId = -1;
+    offerEntered = false;
+    resetRelay();
     aT = 20 + Math.floor(Math.random() * 12);
     setSky();
     stopRows();
