@@ -897,9 +897,14 @@
     }
   }
   let headroom = 0, canvasHeight = 0;
-  // Track the vertical extent of everything drawn, including delayed effects.
+  // Track both axes of visible effects, including delayed draws.
   // Clear last frame's bounds before collecting the next set.
+  let dirtyLeft = -Infinity, dirtyRight = Infinity;
   let dirtyTop = -Infinity, dirtyBottom = Infinity;
+  function span(left, right) {
+    if (left < dirtyLeft) dirtyLeft = left;
+    if (right > dirtyRight) dirtyRight = right;
+  }
   function painted(y, radius) {
     dirtyTop = Math.min(dirtyTop, y - radius);
     dirtyBottom = Math.max(dirtyBottom, y + radius);
@@ -907,7 +912,11 @@
   function clearEffects() {
     const top = Math.max(-headroom - 1, Math.floor(dirtyTop) - 4);
     const bottom = Math.min(canvasHeight - headroom + 1, Math.ceil(dirtyBottom) + 4);
-    if (bottom > top) ctx.clearRect(-1, top, F + 2, bottom - top);
+    const left = Math.max(-1, Math.floor(dirtyLeft) - 4);
+    const right = Math.min(F + 1, Math.ceil(dirtyRight) + 4);
+    if (bottom > top && right > left) ctx.clearRect(left, top, right - left, bottom - top);
+    dirtyLeft = Infinity;
+    dirtyRight = -Infinity;
     dirtyTop = Infinity;
     dirtyBottom = -Infinity;
   }
@@ -933,6 +942,8 @@
     const c = cvs.getBoundingClientRect();
     headroom = B.getBoundingClientRect().top - c.top;
     canvasHeight = c.height;
+    dirtyLeft = -Infinity;
+    dirtyRight = Infinity;
     dirtyTop = -Infinity;
     dirtyBottom = Infinity;
     // Bound high-DPI allocation independently of the DOM ribbons and HUD.
@@ -1188,7 +1199,7 @@
   const percent = accuracy.firstElementChild;
   function replay(animation) {
     animation.currentTime = 0;
-    animation.play();
+    if (animation.playState !== 'running') animation.play();
   }
   const accuracyMarks = [100, 95, 90, 80, 70, 50];
   const pulseFrames = [{transform:'scale(1.4)'}, {transform:'scale(1)'}];
@@ -1661,7 +1672,7 @@
     effect(av, x, y, t, dur, null, 0, sp);
   }
   const ah = (x) => Math.max(70, Math.min(F - 70, x));
-  function bZ(x, y, b, d, a, e, c, f) {
+  function bZ(x, y, b, d, a, e, c, f, sprite) {
     const i = (pn = (pn + 1) % N);
     live[i >>> 5] |= 1 << (i & 31);
     px[i] = x;
@@ -1671,7 +1682,7 @@
     pt[i] = 0;
     pd[i] = a;
     ps[i] = e;
-    particleSprite[i] = f === 1 ? au(c) : aj(c);
+    particleSprite[i] = sprite || (f === 1 ? au(c) : aj(c));
     pk[i] = f;
     aL = Math.max(aL, clock + a * 1000 + 60);
   }
@@ -1730,16 +1741,51 @@
     cv.height = h * 2;
     return {cv, g: cv.getContext('2d'), w, h, dynamic};
   }
+  // Only share metrics for tabular runs. Draw the complete string as one
+  // sprite to keep digit kerning, stroke overlap and fractional positions.
+  const metrics = new Map(), tabular = new Map();
+  function labelWidth(text, font, dynamic) {
+    if (!dynamic || !(text.startsWith('PERFECT ×') || text.startsWith('RELAY ×')))
+      return Math.ceil(measure.measureText(text).width) + 20;
+    if (!tabular.has(font)) {
+      const w = measure.measureText('0').width;
+      let fixed = true;
+      for (let n = 1; n <= 9; n++) if (measure.measureText(String(n)).width !== w) {
+        fixed = false;
+        break;
+      }
+      tabular.set(font, fixed);
+    }
+    if (!tabular.get(font)) return Math.ceil(measure.measureText(text).width) + 20;
+    const key = font + '|' + text.replace(/[0-9]/g, '0');
+    if (metrics.has(key)) return metrics.get(key);
+    const width = Math.ceil(measure.measureText(text).width) + 20;
+    if (metrics.size >= 48) metrics.clear();
+    metrics.set(key, width);
+    return width;
+  }
   function G(b, c, d, light = V(), dynamic = false) {
     const a = b + '|' + c + '|' + d + '|' + light;
     const cached = (dynamic ? activeText : ae).get(a);
     if (cached) return cached;
+    // Reuse an exact label before recycling its surface. Keeping the full
+    // number together preserves system-font kerning and overlapping outlines.
+    if (dynamic) {
+      for (let i = spareText.length - 1; i >= 0; i--) {
+        const sp = spareText[i];
+        if (sp.key !== a) continue;
+        spareText[i] = spareText[spareText.length - 1];
+        spareText.pop();
+        activeText.set(a, sp);
+        return sp;
+      }
+    }
     const m = measure,
       f = `700 ${d}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
     m.font = f;
-    const w = Math.ceil(m.measureText(b).width) + 20,
+    const w = labelWidth(b, f, dynamic),
       h = Math.ceil(d * 1.7);
-    const e = dynamic ? spareText.pop() || surface() : surface(w, h, false);
+    const e = dynamic ? spareText.shift() || surface() : surface(w, h, false);
     const {cv, g} = e;
     if (dynamic) {
       if (cv.width < w * 2) cv.width = w * 2;
@@ -1771,7 +1817,7 @@
   // Speculative sprites, never a speculative score. A different mode,
   // bonus or theme simply misses the cache and uses the normal renderer.
   // Predict once per burst of inputs, independent of storage callbacks.
-  let readyText, readyRelay, perfectQueued = false;
+  let readyText, readyRelay, perfectQueued = false, relayQueued = false;
   function queuePerfect() {
     perfectQueued = true;
     warmNext();
@@ -1789,6 +1835,9 @@
     next.refs++;
     if (readyText) dropText(readyText);
     readyText = next;
+    relayQueued = relayRow >= 0 || !!readyRelay;
+  }
+  function primeRelay() {
     // Keep at most one prospective relay label, in the existing sprite pool.
     const count = chain + 1;
     const label = relayRow >= 0 ? G(relayLabel(count, relayPoints(count)), relayInk(), 15, V(), true) : null;
@@ -1797,6 +1846,11 @@
     readyRelay = label;
   }
   const warmText = [];
+  // Font changes invalidate measurements from a fallback face.
+  document.fonts?.addEventListener?.('loadingdone', () => {
+    metrics.clear();
+    tabular.clear();
+  });
   for (const light of [false, true]) {
     warmText.push(
       ['+1', light ? '#5f5f5c' : '#8a8a88', 17, light],
@@ -1851,7 +1905,7 @@
     warmNext();
   }
   function needWarmup() {
-    return perfectQueued || drawPending || warmCountdown || warmSurfaces || warmColors.length || warmText.length;
+    return perfectQueued || relayQueued || drawPending || warmCountdown || warmSurfaces || warmColors.length || warmText.length;
   }
   function warmNext() {
     if (warmPending || !needWarmup() || document.hidden || !game.open) return;
@@ -1872,6 +1926,9 @@
     if (perfectQueued) {
       perfectQueued = false;
       primePerfect();
+    } else if (relayQueued) {
+      relayQueued = false;
+      primeRelay();
     } else if (drawPending) {
       drawPending = false;
       prepareDrawing();
@@ -1913,6 +1970,7 @@
     // Taper only decorative streaks and sparks. All bonus targets stay playable.
     const intensity = z > 0 ? Math.min(1, 0.3 + z * 0.35) : 1;
     Z = intensity;
+    const spark = aj(b);
     if (e) {
       effect(aF, x, y, 0, 0.55 * intensity, b);
       effect(am, x, y, 0, 0.6, b, 3);
@@ -1930,6 +1988,7 @@
         3 + Math.random() * (e ? 6 : 3),
         b,
         0,
+        spark,
       );
     }
     if (d && q > 0.5) {
@@ -2069,6 +2128,7 @@
   function drawRelay() {
     const row = l[relayRow], x = position(row, relayId), y = row.y + row.center;
     const radius = fs * 1.12;
+    span(x - radius, x + radius);
     painted(y, radius);
     ctx.globalAlpha = celebration ? 0.58 : 1;
     ctx.drawImage(relaySprites[V() ? 1 : 0], x - radius, y - radius, radius * 2, radius * 2);
@@ -2106,11 +2166,13 @@
     if (Z > 0) {
       const R = Math.max(120, Math.min(F * 0.6, aB * 0.8));
       ctx.globalAlpha = Math.min(1, Z) * 0.5 * g;
+      span(aK - R, aK + R);
       painted(aN, R);
       ctx.drawImage(aj(ad), aK - R, aN - R, R * 2, R * 2);
       Z -= o * 3.2;
     }
-    ctx.globalCompositeOperation = E;
+    const additive = !L && (D || aF.length || am.length || f < aL);
+    if (additive) ctx.globalCompositeOperation = E;
     if (D) {
       const k = 1 - BP.best / M;
       ctx.globalAlpha = k * 0.75 * g;
@@ -2118,6 +2180,7 @@
       ctx.lineWidth = 1 + k * 2.5;
       ctx.lineCap = 'round';
       ctx.beginPath();
+      span(Math.min(BP.a, BP.d), Math.max(BP.a, BP.d));
       ctx.moveTo(BP.a, l[0].y + l[0].bottom);
       ctx.lineTo(BP.d, l[1].y + l[1].top);
       ctx.stroke();
@@ -2127,6 +2190,7 @@
         ctx.globalAlpha = (1 - p) * 0.8 * g;
         ctx.lineWidth = 2;
         ctx.beginPath();
+        span(BP.bx - fs * 1.4, BP.bx + fs * 1.4);
         ctx.arc(BP.bx, aN, fs * (0.5 + p * 0.9), 0, 6.283);
         ctx.stroke();
       }
@@ -2139,6 +2203,7 @@
         ctx.strokeStyle = c;
         ctx.lineWidth = 2;
         ctx.beginPath();
+        span(Math.min(p.a, p.d), Math.max(p.a, p.d));
         ctx.moveTo(p.a, l[0].y + l[0].bottom);
         ctx.lineTo(p.d, l[1].y + l[1].top);
         ctx.stroke();
@@ -2159,6 +2224,7 @@
         w = 3 + 22 * (1 - p);
       ctx.fillStyle = b.c;
       ctx.globalAlpha = a * 0.18;
+      span(b.x - w / 2, b.x + w / 2);
       painted(K + h / 2, h / 2);
       ctx.fillRect(b.x - w / 2, K, w, h);
       ctx.globalAlpha = a * 0.5;
@@ -2182,11 +2248,14 @@
       ctx.strokeStyle = r.c;
       ctx.lineWidth = r.w * (1 - p * 0.5);
       ctx.beginPath();
+      span(r.x - radius - r.w, r.x + radius + r.w);
       painted(r.y, radius + r.w);
       ctx.arc(r.x, r.y, radius, 0, 6.283);
       ctx.stroke();
     }
     if (f < aL) {
+      const sparkGain = celebration > 0 ? 1 : g;
+      const low = -headroom - 1, high = canvasHeight - headroom + 1;
       for (let word = 0; word < live.length; word++) {
         let bits = live[word];
         while (bits) {
@@ -2206,14 +2275,15 @@
           const s = ps[i] * (1 - p * 0.6);
           // Keep simulating offscreen particles so they can re-enter unchanged.
           if (px[i] + s < -1 || px[i] - s > F + 1 ||
-              py[i] + s < -headroom - 1 || py[i] - s > canvasHeight - headroom + 1) continue;
-          ctx.globalAlpha = (1 - p) * (celebration > 0 && pk[i] === 1 ? 1 : g);
+              py[i] + s < low || py[i] - s > high) continue;
+          ctx.globalAlpha = (1 - p) * (pk[i] === 1 ? sparkGain : g);
+          span(px[i] - s, px[i] + s);
           painted(py[i], s);
           ctx.drawImage(particleSprite[i], px[i] - s, py[i] - s, s * 2, s * 2);
         }
       }
     }
-    ctx.globalCompositeOperation = $6;
+    if (additive) ctx.globalCompositeOperation = $6;
     if (relayRow >= 0) drawRelay();
     for (let i = av.length - 1; i >= 0; i--) {
       const m = av[i];
@@ -2232,6 +2302,7 @@
       const x = labelScale === 1 ? m.x : Math.max(margin, Math.min(F - margin, m.x));
       ctx.setTransform(size * sx, 0, 0, size * sy, x * sx, (m.y + headroom - p * m.rise) * sy);
       const {cv, w, h} = m.sp;
+      span(x - size * w / 2, x + size * w / 2);
       painted(m.y - p * m.rise, size * h / 2);
       ctx.drawImage(cv, 0, 0, w * 2, h * 2, -w / 2, -h / 2, w, h);
     }
@@ -2241,6 +2312,7 @@
       const scale = labelScale * (1 + 0.22 * Math.max(0, 1 - beat * 4));
       ctx.globalAlpha = Math.min(1, (1 - beat) * 4);
       ctx.setTransform(scale * sx, 0, 0, scale * sy, F * sx / 2, (aN + headroom) * sy);
+      span(F / 2 - scale * w / 2, F / 2 + scale * w / 2);
       painted(aN, scale * h / 2);
       ctx.drawImage(cv, -w / 2, -h / 2, w, h);
     }
