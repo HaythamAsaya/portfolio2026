@@ -2047,7 +2047,7 @@
     if (!RM) effect(am, x, aN, 0, 0.34, color, 2);
   }
   function prepareRelay() {
-    // Small transparent sprites. The ring-only version keeps a power-up readable.
+    // Only the ring is drawn here. The ribbon supplies the original glyph.
     for (const light of [false, true]) {
       const color = light ? '#006d86' : cyan;
       const cv = document.createElement('canvas');
@@ -2059,23 +2059,7 @@
       g.beginPath();
       g.arc(0, 0, 39, 0, 2 * Math.PI);
       g.stroke();
-      const full = document.createElement('canvas');
-      full.width = full.height = 144;
-      const h = full.getContext('2d');
-      h.drawImage(cv, 0, 0);
-      h.translate(72, 72);
-      h.strokeStyle = color;
-      h.lineWidth = 3;
-      h.fillStyle = '#fff';
-      h.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 13 : 31;
-        h.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-      }
-      h.closePath();
-      h.stroke();
-      h.fill();
-      relaySprites.push(cv, full);
+      relaySprites.push(cv);
     }
     aj(cyan);
     G('STAR RELAY', relayInk(), 15);
@@ -2083,10 +2067,9 @@
   function drawRelay() {
     const row = l[relayRow], x = position(row, relayId), y = row.y + row.center;
     const radius = fs * 1.12;
-    const icon = relayRow === 1 && relayId === offerId ? 0 : 1;
     painted(y, radius);
     ctx.globalAlpha = celebration ? 0.58 : 1;
-    ctx.drawImage(relaySprites[(V() ? 2 : 0) + icon], x - radius, y - radius, radius * 2, radius * 2);
+    ctx.drawImage(relaySprites[V() ? 1 : 0], x - radius, y - radius, radius * 2, radius * 2);
     ctx.globalAlpha = 1;
   }
   function da(o) {
