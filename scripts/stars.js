@@ -2054,12 +2054,6 @@
       cv.width = cv.height = 144;
       const g = cv.getContext('2d');
       g.translate(72, 72);
-      const glow = g.createRadialGradient(0, 0, 12, 0, 0, 72);
-      glow.addColorStop(0, color + '22');
-      glow.addColorStop(0.35, color + '88');
-      glow.addColorStop(1, color + '00');
-      g.fillStyle = glow;
-      g.fillRect(-72, -72, 144, 144);
       g.strokeStyle = color;
       g.lineWidth = 3;
       g.beginPath();
