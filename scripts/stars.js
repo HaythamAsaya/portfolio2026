@@ -834,6 +834,12 @@
     c.append(ghosts);
     return { row: b, tr: c, ghosts, dir: k ? 1 : -1, stars: [], half: 0, offset: 0 };
   });
+  // Bring the moving text closer to each panel color without changing star or HUD colors.
+  function ribbonContrast() {
+    l[0].tr.style.setProperty('--m', V() ? '#656b63' : '#959699');
+    l[1].tr.style.setProperty('--fg', V() ? '#383a36' : '#d1d1cf');
+  }
+  ribbonContrast();
   // Keep scoring and FX on the rendered timeline.
   function place(r, offset) {
     if (offset > 0) offset -= r.half;
@@ -896,6 +902,7 @@
       r.motion.startTime = document.timeline.currentTime;
     }
   }
+  let previousFlash = -Infinity, pressure = 0, flashGain = 1;
   let headroom = 0, canvasHeight = 0;
   // Track both axes of visible effects, including delayed draws.
   // Clear last frame's bounds before collecting the next set.
@@ -1058,6 +1065,8 @@
   function cu() {
     if (!ar || !game.open || document.hidden || showing || book) return stopFrames();
     if (!raf) {
+      previousFlash = -Infinity;
+      pressure = 0;
       if (B.classList.contains('on')) warmNext();
       sampleTime = sampleFrames = 0;
       if (fading) syncFade();
@@ -1363,7 +1372,7 @@
     const b = cr();
     ad = b;
     aK = x;
-    Z = 0.7;
+    flash(0.7);
     effect(am, x, y, 0, 0.45, b, 2);
     for (let i = 0, n = Math.round(5 * q); i < n; i++) {
       const a = Math.random() * 6.283,
@@ -1423,7 +1432,7 @@
     celebrateBurst(0);
     ad = P[0];
     aK = F * 0.5;
-    Z = 1;
+    flash(1);
     bo();
     if (b) dispatchEvent(new Event('starsync'));
     const previous = rank()[0];
@@ -1555,6 +1564,7 @@
     return 'hit';
   }
   new MutationObserver(() => {
+    ribbonContrast();
     setSky();
     D();
     queuePerfect();
@@ -1964,12 +1974,32 @@
   else setTimeout(prepareAudio, 250);
   // Some touch browsers only allow audio activation on a trusted click.
   game.addEventListener('click', unlockAudio, { passive: true });
+  // Count a multi-pair tap only once. Keep the flash footprint and lifetime.
+  function flash(strength) {
+    const gap = clock - previousFlash;
+    if (gap > 0) {
+      const proximity = Math.max(0, 1 - gap / 900);
+      pressure = Math.min(1, (pressure + 0.42) * proximity);
+      flashGain = 1 - 0.55 * pressure;
+      previousFlash = clock;
+    }
+    Z = strength;
+  }
+  const highlights = new Map();
+  function beamTint(color) {
+    if (!highlights.has(color)) {
+      const rgb = parseInt(color.slice(1), 16);
+      const tint = shift => Math.round(((rgb >> shift) & 255) * 0.55 + 100);
+      highlights.set(color, 'rgb(' + tint(16) + ',' + tint(8) + ',' + tint(0) + ')');
+    }
+    return highlights.get(color);
+  }
   function ai(x, y, f, b, d, e) {
     ad = b;
     aK = x;
     // Taper only decorative streaks and sparks. All bonus targets stay playable.
     const intensity = z > 0 ? Math.min(1, 0.3 + z * 0.35) : 1;
-    Z = intensity;
+    flash(intensity);
     const spark = aj(b);
     if (e) {
       effect(aF, x, y, 0, 0.55 * intensity, b);
@@ -2165,13 +2195,13 @@
     const n = bt > 0 || z > 0 ? gold() : ao > 0 ? PAL()[Math.floor(f / 150) % 4] : at();
     if (Z > 0) {
       const R = Math.max(120, Math.min(F * 0.6, aB * 0.8));
-      ctx.globalAlpha = Math.min(1, Z) * 0.5 * g;
+      ctx.globalAlpha = Math.min(1, Z) * 0.5 * g * flashGain;
       span(aK - R, aK + R);
       painted(aN, R);
       ctx.drawImage(aj(ad), aK - R, aN - R, R * 2, R * 2);
       Z -= o * 3.2;
     }
-    const additive = !L && (D || aF.length || am.length || f < aL);
+    const additive = !L && D;
     if (additive) ctx.globalCompositeOperation = E;
     if (D) {
       const k = 1 - BP.best / M;
@@ -2209,6 +2239,9 @@
         ctx.stroke();
       }
     }
+    // Keep alignment highlights additive. Stack bursts with normal alpha
+    // so overlapping particles retain their hues instead of clipping to white.
+    if (additive) ctx.globalCompositeOperation = $6;
     for (let i = aF.length - 1; i >= 0; i--) {
       const b = aF[i];
       b.t += o;
@@ -2229,8 +2262,8 @@
       ctx.fillRect(b.x - w / 2, K, w, h);
       ctx.globalAlpha = a * 0.5;
       ctx.fillRect(b.x - w / 6, K, w / 3, h);
-      ctx.globalAlpha = a;
-      ctx.fillStyle = L ? b.c : '#fff';
+      ctx.globalAlpha = L ? a * 0.85 : a;
+      ctx.fillStyle = L ? b.c : beamTint(b.c);
       ctx.fillRect(b.x - 1, K, 2, h);
     }
     for (let i = am.length - 1; i >= 0; i--) {
@@ -2254,7 +2287,8 @@
       ctx.stroke();
     }
     if (f < aL) {
-      const sparkGain = celebration > 0 ? 1 : g;
+      const particleGain = L ? g * 0.9 : g;
+      const sparkGain = celebration > 0 ? (L ? 0.9 : 1) : particleGain;
       const low = -headroom - 1, high = canvasHeight - headroom + 1;
       for (let word = 0; word < live.length; word++) {
         let bits = live[word];
@@ -2276,14 +2310,13 @@
           // Keep simulating offscreen particles so they can re-enter unchanged.
           if (px[i] + s < -1 || px[i] - s > F + 1 ||
               py[i] + s < low || py[i] - s > high) continue;
-          ctx.globalAlpha = (1 - p) * (pk[i] === 1 ? sparkGain : g);
+          ctx.globalAlpha = (1 - p) * (pk[i] === 1 ? sparkGain : particleGain);
           span(px[i] - s, px[i] + s);
           painted(py[i], s);
           ctx.drawImage(particleSprite[i], px[i] - s, py[i] - s, s * 2, s * 2);
         }
       }
     }
-    if (additive) ctx.globalCompositeOperation = $6;
     if (relayRow >= 0) drawRelay();
     for (let i = av.length - 1; i >= 0; i--) {
       const m = av[i];
@@ -2398,6 +2431,9 @@
     clearStreak();
     best = taps = T = bD = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
     displayPins();
+    previousFlash = -Infinity;
+    pressure = 0;
+    flashGain = 1;
     z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
     reverseFlip = false;
     remaining = skyId = tone = 0;
