@@ -271,7 +271,8 @@
   try {
     const bj = JSON.parse(localStorage.getItem(cA) || 'null');
     if (bj) {
-      ac = Math.max(0, Math.min(999999, Math.floor(Number(bj.cycle) || 0)));
+      const cycle = Math.floor(Number(bj.cycle));
+      if (Number.isSafeInteger(cycle) && cycle >= 0) ac = cycle;
       skyId = Number.isInteger(bj.skyId) && bj.skyId >= 0 && bj.skyId <= 6 ? bj.skyId : ac % 6;
       tone = Number.isInteger(bj.tone) && bj.tone >= 0 && bj.tone <= 6 ? bj.tone : ac % 7;
       medals = bj.medals & 1023;
@@ -288,7 +289,8 @@
         mastery = Number(bj.mastery) || 0;
       }
       T = Math.max(0, Math.floor(Number(bj.score) || 0));
-      ay = Math.max(0, Math.min(99.99, Number(bj.prog) || 0));
+      const progress = Number(bj.prog);
+      ay = progress >= 0 && progress < 100 ? progress : 0;
     }
   } catch (_) {}
   const ranks = [
@@ -309,7 +311,7 @@
     if (difficultyCache?.cycle !== ac) {
       difficultyCache = {
         cycle: ac,
-        points: Math.min(300, Math.round(100 + 12 * Math.sqrt(ac))),
+        points: Math.round(100 + 12 * Math.pow(ac, 0.8)),
         tolerance: 1 - Math.min(0.25, 0.05 * Math.log2(1 + ac)),
         speed: 1 + Math.min(0.52, 0.08 * Math.min(ac, 4) + 0.04 * Math.log2(1 + Math.max(0, ac - 4))),
       };
