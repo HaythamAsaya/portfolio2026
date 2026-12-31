@@ -809,11 +809,10 @@
     r.tr.style.transform = 'translate3d(' + offset + 'px,0,0)';
   }
   // Reuse each native animation until the strip is resized.
-  let ribbonSpeed = 0;
-  function sampleRows(skip = 0) {
+  let ribbonSpeed = 0, lastRateAt = 0;
+  function sampleRows() {
     if (!ribbonSpeed) return;
     for (const r of l) {
-      if (skip && r.motion.startTime != null) r.motion.startTime += skip;
       const phase = (r.phase + r.motion.currentTime / r.period) % 1;
       r.offset = (r.forward ? phase - 1 : -phase) * r.half;
       r.x = r.origin + r.offset;
@@ -833,6 +832,10 @@
     // Keep both timelines alive while easing. The original period remains
     // the reference for scoring, because currentTime already includes rate.
     if (ribbonSpeed * speed > 0) {
+      // Only batch tiny intermediate rate writes. At 0.4 CSS px/s the
+      // difference over 40 ms is 0.016 px. Always commit the final rate.
+      if (vis !== S && cp - lastRateAt < 40 && Math.abs(speed - ribbonSpeed) < 0.4) return;
+      lastRateAt = cp;
       ribbonSpeed = speed;
       for (const r of l) {
         const rate = vis / r.baseSpeed;
@@ -842,6 +845,7 @@
       return;
     }
     stopRows();
+    lastRateAt = cp;
     ribbonSpeed = speed;
     for (const r of l) {
       r.forward = r.dir * speed > 0;
@@ -1249,16 +1253,19 @@
     if (T > bD) bD = T;
   }
   let lossFlash, glint;
+  const glintFrames = [{transform:'translateX(-100%)'}, {transform:'translateX(300%)'}];
+  const glintTiming = {duration:320, easing:'ease-out'};
+  function prepareGlint() {
+    if (glint || !window.KeyframeEffect || !window.Animation) return;
+    try {
+      // Construct an idle effect without showing it or starting its clock.
+      glint = new Animation(new KeyframeEffect(bar.firstElementChild, glintFrames, glintTiming),
+        document.timeline);
+    } catch (_) { /* Element.animate remains available on older engines. */ }
+  }
   function shine() {
-    // Reuse a single transform animation, even on multi-pair hits.
-    if (!glint) {
-      glint = bar.firstElementChild.animate(
-        [{transform:'translateX(-100%)'}, {transform:'translateX(300%)'}],
-        {duration:320, easing:'ease-out'}
-      );
-    } else {
-      replay(glint);
-    }
+    if (glint) replay(glint);
+    else glint = bar.firstElementChild.animate(glintFrames, glintTiming);
   }
   function clearStreak() {
     best = Math.max(best, A);
@@ -1378,11 +1385,10 @@
   }
 
   let saveQueued = false;
-  function flushSave(deadline) {
+  function flushSave() {
     saveQueued = false;
     if (cleared) return;
     E();
-    if (game.open && !document.hidden && !book && !celebration && !showing && deadline?.timeRemaining?.() > 3) primePerfect();
     if (savedBest === bD) return;
     try {
       localStorage.setItem(aR, bD);
@@ -1475,6 +1481,7 @@
       showAccuracy(result === 'hit');
     }
     if (result === 'miss' || result === 'close') cJ(x, y, result === 'close');
+    if (result === 'hit' || result === 'miss' || result === 'close') queuePerfect();
     if (medals !== 1023) earn();
   }
   // On touchscreens the unused space around the ribbons is playable too.
@@ -1669,7 +1676,20 @@
   }
   // One speculative sprite, never a speculative score. A different mode,
   // bonus or theme simply misses the cache and uses the normal renderer.
-  let readyText;
+  // Predict once per burst of inputs, independent of storage callbacks.
+  let readyText, perfectQueued = false;
+  function queuePerfect() {
+    if (perfectQueued) return;
+    perfectQueued = true;
+    if (window.requestIdleCallback) requestIdleCallback(warmPerfect);
+    else setTimeout(warmPerfect, 48);
+  }
+  function warmPerfect(deadline) {
+    perfectQueued = false;
+    if (cleared || !game.open || document.hidden || book || celebration || showing) return;
+    if (deadline && deadline.timeRemaining() < 3) return;
+    primePerfect();
+  }
   function primePerfect() {
     const n = A + 1, mult = 1 + Math.floor(n / 5), gain = I[M].gain;
     const points = Math.round(mult * gain) * (bt ? 2 : 1) * (z > 0 ? 2 : 1);
@@ -1677,7 +1697,9 @@
     const end = ay + step * 100 / difficulty().points;
     const badge = bC.find(b => ay < b.streak && b.streak <= end && b.streak < bB);
     const text = perfectText(n, points, badge && !H.has(badge.id) && badge.label);
-    const next = G(text, bt > 0 ? gold() : at(n), badge ? 22 : 17, V(), true);
+    const color = bt > 0 ? gold() : at(n);
+    aj(color);
+    const next = G(text, color, badge ? 22 : 17, V(), true);
     next.refs++;
     if (readyText) dropText(readyText);
     readyText = next;
@@ -1707,6 +1729,7 @@
     const light = V();
     const i = warmText.findIndex((t) => t[3] === light);
     if (!readyText && game.open && !cleared) primePerfect();
+    if (!glint && warmSurfaces === 5) prepareGlint();
     if (i >= 0) {
       G(...warmText.splice(i, 1)[0]);
     } else if (warmSurfaces) {
@@ -1974,9 +1997,9 @@
       }
     }
     clock += a * 1000;
-    // Keep normal compositor frames continuous. Discard a long suspension
-    // using the same time budget as the game clock.
-    if (ribbonSpeed) sampleRows(elapsed > 0.08 && stalled ? (elapsed - a) * 1000 : 0);
+    // Never rewind visible ribbons after a late frame. Scoring and effects
+    // sample the native timeline. Actual pauses still go through stopFrames.
+    if (ribbonSpeed) sampleRows();
     else if (!celebration && a) {
       const travel = vis * a * (reverseFlip ? -1 : 1);
       for (const r of l) place(r, r.offset + r.dir * travel);
