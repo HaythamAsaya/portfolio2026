@@ -44,12 +44,12 @@
   try {
     bD = +localStorage.getItem(aR) || 0;
   } catch (_) {}
+  let badgesDirty = false;
   function remember(id) {
     if (H.has(id)) return false;
     H.add(id);
-    try {
-      localStorage.setItem(KEY, JSON.stringify([...H]));
-    } catch (_) {}
+    badgesDirty = true;
+    queueSave();
     return true;
   }
   B.innerHTML =
@@ -130,6 +130,7 @@
     ab = p === 4 ? 7 : p === 5 ? 10 : 0;
     bt = p === 4 ? 1 : 0;
     ao = p === 5 ? 1 : 0;
+    if (ao) prepareCountdown();
     bh = 0;
     S = Q();
     B.classList.toggle('nova', !!bt);
@@ -564,7 +565,7 @@
   let book = null, paused = [];
   const playArea = [game.querySelector('.modal-head'), instructions, B];
   const earned = i => !!(medals & (1 << i));
-  const number = n => n.toLocaleString('en-US');
+  const number = new Intl.NumberFormat('en-US').format;
   const lockIcon = '<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 016 0v2"/></svg>';
   function openBook() {
     if (book || showing || !game.open) return;
@@ -1006,6 +1007,7 @@
   function cu() {
     if (!ar || !game.open || document.hidden || showing || book) return stopFrames();
     if (!raf) {
+      if (B.classList.contains('on')) warmNext();
       sampleTime = sampleFrames = 0;
       if (fading) syncFade();
       cp = performance.now();
@@ -1019,7 +1021,7 @@
   document.addEventListener($2, cu);
   const BP = { best: 1e9, bx: 0, a: 0, d: 0 };
   // The track repeats twice. Use the same ID across wraps and meteor mode.
-  const claimed = [];
+  const claimed = [], freePairs = [];
   function slot(row, index) {
     return (row.stars === row.baseStars ? index * 2 + 1 : index) % (row.allStars.length / 2);
   }
@@ -1039,7 +1041,12 @@
       const pair = claimed[k];
       const x = position(l[0], pair.top),
         y = position(l[1], pair.bottom);
-      if (x >= F || y >= F || Math.abs(x - y) > Math.max(radius, pair.radius)) claimed.splice(k, 1);
+      if (x >= F || y >= F || Math.abs(x - y) > Math.max(radius, pair.radius)) {
+        // Claimed pairs are a set. Swapping the tail avoids allocating a splice result.
+        claimed[k] = claimed[claimed.length - 1];
+        claimed.pop();
+        if (freePairs.length < 32) freePairs.push(pair);
+      }
     }
   }
   function bS(f, g) {
@@ -1143,6 +1150,8 @@
     animation.play();
   }
   const accuracyMarks = [100, 95, 90, 80, 70, 50];
+  const pulseFrames = [{transform:'scale(1.4)'}, {transform:'scale(1)'}];
+  const pulseTiming = {duration:260, easing:'cubic-bezier(.2,.8,.2,1)'};
   let pulse;
   function showAccuracy(earned = false) {
     const value = attempts ? (100 * hits) / attempts : 0;
@@ -1170,10 +1179,7 @@
     sc.setAttribute('aria-label', String(taps));
     if (!animate || RM) return;
     if (pulse) replay(pulse);
-    else pulse = sc.animate([{ transform: 'scale(1.4)' }, { transform: 'scale(1)' }], {
-        duration: 260,
-        easing: 'cubic-bezier(.2,.8,.2,1)',
-      });
+    else pulse = sc.animate(pulseFrames, pulseTiming);
   }
   let shownLevel = -1, shownProgress = -1;
   function X() {
@@ -1190,19 +1196,18 @@
     }
   }
   const shakes = new Map();
+  const shakeTiming = {duration:320, easing:'ease-out'};
+  const shakeFrames = a => [
+    {transform:$1},
+    {transform:`translate3d(${-a}px,0,0)`},
+    {transform:`translate3d(${a * 0.8}px,0,0)`},
+    {transform:`translate3d(${-a * 0.4}px,0,0)`},
+    {transform:$1}
+  ];
   const cF = (b, a) => {
     if (!shake) return;
     if (shakes.has(b)) return replay(shakes.get(b));
-    shakes.set(b, b.animate(
-      [
-        { transform: $1 },
-        { transform: `translate3d(${-a}px,0,0)` },
-        { transform: `translate3d(${a * 0.8}px,0,0)` },
-        { transform: `translate3d(${-a * 0.4}px,0,0)` },
-        { transform: $1 },
-      ],
-      { duration: 320, easing: 'ease-out' },
-    ));
+    shakes.set(b, b.animate(shakeFrames(a), shakeTiming));
   };
   // Only the offered power-up changes the ribbon glyphs.
   const glyphs = l[1].tr.querySelectorAll('em');
@@ -1255,13 +1260,20 @@
   let lossFlash, glint;
   const glintFrames = [{transform:'translateX(-100%)'}, {transform:'translateX(300%)'}];
   const glintTiming = {duration:320, easing:'ease-out'};
-  function prepareGlint() {
-    if (glint || !window.KeyframeEffect || !window.Animation) return;
+  function idleEffect(el, frames, timing) {
+    if (!window.KeyframeEffect || !window.Animation) return;
     try {
-      // Construct an idle effect without showing it or starting its clock.
-      glint = new Animation(new KeyframeEffect(bar.firstElementChild, glintFrames, glintTiming),
-        document.timeline);
-    } catch (_) { /* Element.animate remains available on older engines. */ }
+      return new Animation(new KeyframeEffect(el, frames, timing), document.timeline);
+    } catch (_) { /* Fall back to Element.animate on first use. */ }
+  }
+  function prepareFeedback() {
+    if (!RM && !pulse) pulse = idleEffect(sc, pulseFrames, pulseTiming);
+    if (!glint) glint = idleEffect(bar.firstElementChild, glintFrames, glintTiming);
+    if (shake) for (const [el, amount] of [[hud, 7], [cvs, 6]]) {
+      if (shakes.has(el)) continue;
+      const anim = idleEffect(el, shakeFrames(amount), shakeTiming);
+      if (anim) shakes.set(el, anim);
+    }
   }
   function shine() {
     if (glint) replay(glint);
@@ -1382,6 +1394,8 @@
     celebrationAge = 0;
     celebrationBurst = 0;
     B.classList.add('celebrating');
+    perfectQueued = true;
+    for (const color of PAL()) if (!cm[color] && !warmColors.includes(color)) warmColors.push(color);
   }
 
   let saveQueued = false;
@@ -1389,6 +1403,12 @@
     saveQueued = false;
     if (cleared) return;
     E();
+    if (badgesDirty) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify([...H]));
+        badgesDirty = false;
+      } catch (_) {}
+    }
     if (savedBest === bD) return;
     try {
       localStorage.setItem(aR, bD);
@@ -1414,7 +1434,6 @@
       }
       return 'cool';
     }
-    sampleRows();
     const a = aE();
     releasePairs(a);
     const b = Y(l[0].x, l[1].x, a);
@@ -1427,8 +1446,16 @@
       return BP.best <= a * 1.25 ? 'close' : 'miss';
     }
     tapProgress = 0;
-    for (const p of b) claimed.push({ top: slot(l[0], p.i), bottom: slot(l[1], p.j), radius: a });
-    if (b.some((p) => p.diff <= a * 0.38)) {
+    let perfect = false;
+    for (const p of b) {
+      const pair = freePairs.pop() || {};
+      pair.top = slot(l[0], p.i);
+      pair.bottom = slot(l[1], p.j);
+      pair.radius = a;
+      claimed.push(pair);
+      if (p.diff <= a * 0.38) perfect = true;
+    }
+    if (perfect) {
       A++;
       if (A === 5 || A === 10 || A === 20) {
         meter.dataset.streak = A;
@@ -1445,6 +1472,7 @@
     if (normal && !ao && meteorCooldown <= 0) meteorTaps++;
     if (normal && !ao && meteorCooldown <= 0 && meteorTaps >= aT && ay < bB) {
       z = 8;
+      prepareCountdown();
       meteorTaps = 0;
       aT = 45 + Math.floor(Math.random() * 31);
       bd(!0);
@@ -1459,9 +1487,12 @@
   new MutationObserver(() => {
     setSky();
     D();
+    queuePerfect();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   game.addEventListener('close', flushSave);
   function cl(x, y) {
+    // Read the native timeline before changing HUD text or starting effects.
+    if (!showing && !celebration) sampleRows();
     // Count physical inputs before scoring, including misses and celebration taps.
     cleared = false;
     taps++;
@@ -1679,16 +1710,8 @@
   // Predict once per burst of inputs, independent of storage callbacks.
   let readyText, perfectQueued = false;
   function queuePerfect() {
-    if (perfectQueued) return;
     perfectQueued = true;
-    if (window.requestIdleCallback) requestIdleCallback(warmPerfect);
-    else setTimeout(warmPerfect, 48);
-  }
-  function warmPerfect(deadline) {
-    perfectQueued = false;
-    if (cleared || !game.open || document.hidden || book || celebration || showing) return;
-    if (deadline && deadline.timeRemaining() < 3) return;
-    primePerfect();
+    warmNext();
   }
   function primePerfect() {
     const n = A + 1, mult = 1 + Math.floor(n / 5), gain = I[M].gain;
@@ -1709,6 +1732,7 @@
     warmText.push(
       ['+1', light ? '#5f5f5c' : '#8a8a88', 17, light],
       ['off-beat', light ? '#d92648' : '#ff4f6d', 16, light],
+      ['SO CLOSE!', light ? '#d92648' : '#ff4f6d', 16, light],
     );
   }
   const warmColors = [
@@ -1724,34 +1748,90 @@
       '#5f5f5c',
     ]),
   ];
-  let warmSurfaces = 6;
-  function cW() {
-    const light = V();
-    const i = warmText.findIndex((t) => t[3] === light);
-    if (!readyText && game.open && !cleared) primePerfect();
-    if (!glint && warmSurfaces === 5) prepareGlint();
-    if (i >= 0) {
-      G(...warmText.splice(i, 1)[0]);
-    } else if (warmSurfaces) {
-      warmSurfaces--;
-      if (spareText.length < 6) {
-        const sprite = surface();
-        sprite.g.clearRect(0, 0, sprite.cv.width, sprite.cv.height);
-        spareText.push(sprite);
-      }
-    } else if (warmColors.length) {
-      const h = warmColors.shift();
-      aj(h);
-      au(h);
-    } else if (warmText.length) {
-      G(...warmText.shift());
-    }
-    if (warmSurfaces || warmColors.length || warmText.length) warmNext();
+  // Try the same draw operations on a small detached surface. No game
+  // objects, random numbers, sound, input or visible pixels are involved.
+  function prepareDrawing() {
+    const scratch = document.createElement($5);
+    scratch.width = 192;
+    scratch.height = 96;
+    const g = scratch.getContext('2d');
+    if (!g || !readyText) return;
+    const color = bt > 0 ? gold() : at(A + 1);
+    const glow = aj(color);
+    g.globalAlpha = 0.5;
+    g.drawImage(glow, 48, 0, 96, 96);
+    if (!V()) g.globalCompositeOperation = 'lighter';
+    g.fillStyle = g.strokeStyle = color;
+    g.fillRect(92, 0, 8, 96);
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(96, 48, 32, 0, 6.283);
+    g.stroke();
+    g.drawImage(glow, 72, 32, 12, 12);
+    g.drawImage(au(color), 112, 52, 16, 16);
+    g.globalCompositeOperation = $6;
+    const {cv,w,h} = readyText;
+    g.setTransform(0.9, 0, 0, 0.9, 96, 48);
+    g.drawImage(cv, 0, 0, w * 2, h * 2, -w / 2, -h / 2, w, h);
   }
-  const warmNext = () => (window.requestIdleCallback ? requestIdleCallback(cW) : setTimeout(cW, 48));
+  let warmSurfaces = 6, warmPending = false, drawPending = true;
+  let warmCountdown = 0;
+  function prepareCountdown() {
+    // Prepare the three actual labels only when a timed mode is active.
+    warmCountdown = 3;
+    warmNext();
+  }
+  function needWarmup() {
+    return perfectQueued || drawPending || warmCountdown || warmSurfaces || warmColors.length || warmText.length;
+  }
+  function warmNext() {
+    if (warmPending || !needWarmup() || document.hidden || !game.open) return;
+    warmPending = true;
+    // At most one optional task per display frame, even on a long idle deadline.
+    requestAnimationFrame(() => {
+      if (window.requestIdleCallback) requestIdleCallback(cW);
+      else setTimeout(cW, 16);
+    });
+  }
+  function cW(deadline) {
+    warmPending = false;
+    if (document.hidden || !game.open || book || showing || celebration) return;
+    if (deadline && deadline.timeRemaining() < 3) {
+      setTimeout(warmNext, 80);
+      return;
+    }
+    if (perfectQueued) {
+      perfectQueued = false;
+      primePerfect();
+    } else if (drawPending) {
+      drawPending = false;
+      prepareDrawing();
+    } else if (warmCountdown) {
+      if (z > 0 || ao) G(String(warmCountdown--), z > 0 ? gold() : (V() ? '#7045a6' : '#e7d4ff'), 22);
+      else warmCountdown = 0;
+    } else {
+      const light = V();
+      const i = warmText.findIndex(t => t[3] === light);
+      if (i >= 0) G(...warmText.splice(i, 1)[0]);
+      else if (warmSurfaces) {
+        warmSurfaces--;
+        if (spareText.length < 6) spareText.push(surface());
+      } else if (warmColors.length) {
+        const h = warmColors.shift();
+        aj(h);
+        au(h);
+      } else if (warmText.length) G(...warmText.shift());
+    }
+    warmNext();
+  }
+  prepareFeedback();
+  for (let i = 0; i < 12; i++) spareEffects.push({});
+  for (let i = 0; i < 4; i++) freePairs.push({});
   showTaps(false);
   X();
   D();
+  // Prepare the first label before the first playable frame, including on busy devices.
+  primePerfect();
   warmNext();
   if (window.requestIdleCallback) requestIdleCallback(prepareAudio);
   else setTimeout(prepareAudio, 250);
@@ -2037,9 +2117,11 @@
     cleared = true;
     savedState = undefined;
     savedBest = 0;
+    badgesDirty = false;
     H.clear();
     if (readyText) dropText(readyText);
     readyText = null;
+    queuePerfect();
     attempts = hits = mastery = 0;
     showAccuracy();
     clearStreak();
@@ -2070,6 +2152,9 @@
     X();
     cu();
   }
+  // Resume deferred work after closing a dialog or leaving the page.
+  document.addEventListener($2, warmNext);
+  game.addEventListener('close', () => { perfectQueued = true; });
   addEventListener('starsync:reset', resetProgress);
   addEventListener('storage', (e) => {
     if (e.key === cA && e.newValue === null) resetProgress();
