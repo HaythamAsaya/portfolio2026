@@ -830,29 +830,48 @@
   function coast() {
     const speed = reverseFlip ? -vis : vis;
     if (ribbonSpeed === speed) return;
+    // Keep both timelines alive while easing. The original period remains
+    // the reference for scoring, because currentTime already includes rate.
+    if (ribbonSpeed * speed > 0) {
+      ribbonSpeed = speed;
+      for (const r of l) {
+        const rate = vis / r.baseSpeed;
+        if (r.motion.updatePlaybackRate) r.motion.updatePlaybackRate(rate);
+        else r.motion.playbackRate = rate;
+      }
+      return;
+    }
     stopRows();
     ribbonSpeed = speed;
     for (const r of l) {
       r.forward = r.dir * speed > 0;
+      r.baseSpeed = vis;
       r.period = r.half * 1000 / vis;
       r.phase = r.forward ? 1 + r.offset / r.half : -r.offset / r.half;
       const timing = {duration:r.period, iterationStart:r.phase, direction:r.forward ? 'reverse' : 'normal'};
-      if (r.motion) r.motion.effect.updateTiming(timing);
+      if (r.motion) {
+        r.motion.playbackRate = 1;
+        r.motion.effect.updateTiming(timing);
+      }
       else r.motion = r.tr.animate({transform:[$1, 'translate3d(' + -r.half + 'px,0,0)']},
         {...timing, iterations:Infinity});
       r.motion.startTime = document.timeline.currentTime;
     }
   }
-  let headroom = 0, canvasHeight = 0, previousBand = 0;
-  // Only the alignment pass stays within a narrow band. Clear the previous frame's
-  // whole surface after a burst, a label, a resize or a full-screen flash.
-  function clearEffects(nextBand = 0) {
-    if (previousBand) {
-      ctx.clearRect(-1, aN - previousBand, F + 2, previousBand * 2);
-    } else {
-      ctx.clearRect(-1, -headroom - 1, F + 2, canvasHeight + 2);
-    }
-    previousBand = nextBand;
+  let headroom = 0, canvasHeight = 0;
+  // Track the vertical extent of everything drawn, including delayed effects.
+  // Clear last frame's bounds before collecting the next set.
+  let dirtyTop = -Infinity, dirtyBottom = Infinity;
+  function painted(y, radius) {
+    dirtyTop = Math.min(dirtyTop, y - radius);
+    dirtyBottom = Math.max(dirtyBottom, y + radius);
+  }
+  function clearEffects() {
+    const top = Math.max(-headroom - 1, Math.floor(dirtyTop) - 4);
+    const bottom = Math.min(canvasHeight - headroom + 1, Math.ceil(dirtyBottom) + 4);
+    if (bottom > top) ctx.clearRect(-1, top, F + 2, bottom - top);
+    dirtyTop = Infinity;
+    dirtyBottom = -Infinity;
   }
   const U = () => {
     if (!game.open || !B.clientWidth) return;
@@ -874,7 +893,8 @@
     const c = cvs.getBoundingClientRect();
     headroom = B.getBoundingClientRect().top - c.top;
     canvasHeight = c.height;
-    previousBand = 0;
+    dirtyTop = -Infinity;
+    dirtyBottom = Infinity;
     // Bound high-DPI allocation independently of the DOM ribbons and HUD.
     const budget = Math.sqrt(1600000 / Math.max(1, F * canvasHeight));
     dpr = Math.min(aG ? 1.5 : 2, window.devicePixelRatio || 1, Math.max(1, budget));
@@ -1498,7 +1518,9 @@
       unlockAudio(e);
     }
   });
+  // One bit per live slot keeps the original draw order after wraparound.
   const N = 200,
+    live = new Uint32Array(Math.ceil(N / 32)),
     px = new Float32Array(N),
     py = new Float32Array(N),
     pvx = new Float32Array(N),
@@ -1540,6 +1562,7 @@
   const ah = (x) => Math.max(70, Math.min(F - 70, x));
   function bZ(x, y, b, d, a, e, c, f) {
     const i = (pn = (pn + 1) % N);
+    live[i >>> 5] |= 1 << (i & 31);
     px[i] = x;
     py[i] = y;
     pvx[i] = b;
@@ -1779,12 +1802,15 @@
     }
     // Clear first so the flash can use normal blending. Canvas 'copy'
     // can trigger a full-surface composite on every frame of a streak.
-    clearEffects(transient ? 0 : Math.max(Math.abs(B - aN), Math.abs(C - aN), fs * 1.4, 70) + 6);
+    clearEffects();
+    if (D) painted(aN, Math.max(Math.abs(B - aN), Math.abs(C - aN),
+      Math.abs(l[0].y + l[0].bottom - aN), Math.abs(l[1].y + l[1].top - aN), fs * 1.4) + 2);
     cq = !0;
     const n = bt > 0 || z > 0 ? gold() : ao > 0 ? PAL()[Math.floor(f / 150) % 4] : at();
     if (Z > 0) {
       const R = Math.max(120, Math.min(F * 0.6, aB * 0.8));
       ctx.globalAlpha = Math.min(1, Z) * 0.5 * g;
+      painted(aN, R);
       ctx.drawImage(aj(ad), aK - R, aN - R, R * 2, R * 2);
       Z -= o * 3.2;
     }
@@ -1837,6 +1863,7 @@
         w = 3 + 22 * (1 - p);
       ctx.fillStyle = b.c;
       ctx.globalAlpha = a * 0.18;
+      painted(K + h / 2, h / 2);
       ctx.fillRect(b.x - w / 2, K, w, h);
       ctx.globalAlpha = a * 0.5;
       ctx.fillRect(b.x - w / 6, K, w / 3, h);
@@ -1859,25 +1886,35 @@
       ctx.strokeStyle = r.c;
       ctx.lineWidth = r.w * (1 - p * 0.5);
       ctx.beginPath();
+      painted(r.y, radius + r.w);
       ctx.arc(r.x, r.y, radius, 0, 6.283);
       ctx.stroke();
     }
     if (f < aL) {
-      for (let i = 0; i < N; i++) {
-        if (pt[i] >= pd[i]) continue;
-        pt[i] += o;
-        const p = pt[i] / pd[i];
-        if (p >= 1) continue;
-        pvx[i] *= 0.94;
-        pvy[i] = pvy[i] * 0.94 + (pk[i] === 1 ? 180 * o : 0);
-        px[i] += pvx[i] * o;
-        py[i] += pvy[i] * o;
-        const s = ps[i] * (1 - p * 0.6);
-        // Keep simulating offscreen particles so they can re-enter unchanged.
-        if (px[i] + s < -1 || px[i] - s > F + 1 ||
-            py[i] + s < -headroom - 1 || py[i] - s > canvasHeight - headroom + 1) continue;
-        ctx.globalAlpha = (1 - p) * (celebration > 0 && pk[i] === 1 ? 1 : g);
-        ctx.drawImage(particleSprite[i], px[i] - s, py[i] - s, s * 2, s * 2);
+      for (let word = 0; word < live.length; word++) {
+        let bits = live[word];
+        while (bits) {
+          const bit = bits & -bits;
+          bits ^= bit;
+          const i = word * 32 + 31 - Math.clz32(bit);
+          pt[i] += o;
+          const p = pt[i] / pd[i];
+          if (p >= 1) {
+            live[word] &= ~bit;
+            continue;
+          }
+          pvx[i] *= 0.94;
+          pvy[i] = pvy[i] * 0.94 + (pk[i] === 1 ? 180 * o : 0);
+          px[i] += pvx[i] * o;
+          py[i] += pvy[i] * o;
+          const s = ps[i] * (1 - p * 0.6);
+          // Keep simulating offscreen particles so they can re-enter unchanged.
+          if (px[i] + s < -1 || px[i] - s > F + 1 ||
+              py[i] + s < -headroom - 1 || py[i] - s > canvasHeight - headroom + 1) continue;
+          ctx.globalAlpha = (1 - p) * (celebration > 0 && pk[i] === 1 ? 1 : g);
+          painted(py[i], s);
+          ctx.drawImage(particleSprite[i], px[i] - s, py[i] - s, s * 2, s * 2);
+        }
       }
     }
     ctx.globalCompositeOperation = $6;
@@ -1898,6 +1935,7 @@
       const x = labelScale === 1 ? m.x : Math.max(margin, Math.min(F - margin, m.x));
       ctx.setTransform(size * sx, 0, 0, size * sy, x * sx, (m.y + headroom - p * 34) * sy);
       const {cv, w, h} = m.sp;
+      painted(m.y - p * 34, size * h / 2);
       ctx.drawImage(cv, 0, 0, w * 2, h * 2, -w / 2, -h / 2, w, h);
     }
     if (countdownText && !celebration) {
@@ -1906,6 +1944,7 @@
       const scale = labelScale * (1 + 0.22 * Math.max(0, 1 - beat * 4));
       ctx.globalAlpha = Math.min(1, (1 - beat) * 4);
       ctx.setTransform(scale * sx, 0, 0, scale * sy, F * sx / 2, (aN + headroom) * sy);
+      painted(aN, scale * h / 2);
       ctx.drawImage(cv, -w / 2, -h / 2, w, h);
     }
     ctx.setTransform(sx, 0, 0, sy, 0, headroom * sy);
@@ -1947,7 +1986,7 @@
       if (Math.abs(vis - S) < 0.3) vis = S;
     }
     aU(a);
-    if (celebration || vis !== S) stopRows();
+    if (celebration) stopRows();
     else coast();
     if (stalled && fading) syncFade();
     da(a);
@@ -1998,6 +2037,7 @@
     frameScale = 1;
     for (const list of [aF, am, av]) while (list.length) release(list, list.length - 1);
     pd.fill(0);
+    live.fill(0);
     clearEffects();
     B.classList.remove('celebrating');
     aJ(0);
