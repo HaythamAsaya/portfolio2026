@@ -334,14 +334,10 @@
     sampleTime = 0,
     sampleFrames = 0,
     cq = !1,
-    Z = 0,
-    ad = $7,
-    aK = 0,
     aL = 0,
     pn = 0;
   let labelScale = 1;
   let F = 0,
-    aB = 0,
     aM = 0,
     bN = 40,
     bk = 28,
@@ -929,7 +925,6 @@
       r.motion.startTime = document.timeline.currentTime;
     }
   }
-  let previousFlash = -Infinity, pressure = 0, flashGain = 1;
   let headroom = 0, canvasHeight = 0;
   // Track both axes of visible effects, including delayed draws.
   // Clear last frame's bounds before collecting the next set.
@@ -969,8 +964,6 @@
       first = l[0].row;
     B.style.setProperty('--ribbon-end', last.offsetTop + last.offsetHeight + 'px');
     B.style.setProperty('--ribbon-mid', (first.offsetTop + first.offsetHeight + last.offsetTop) / 2 + 'px');
-    // Keep game coordinates and the original flash radius independent of canvas size.
-    aB = last.offsetTop + last.offsetHeight + 100;
     B.style.setProperty('--headroom', instructions.getBoundingClientRect().height + 'px');
     B.classList.add('full-fx');
     const c = cvs.getBoundingClientRect();
@@ -1092,8 +1085,6 @@
   function cu() {
     if (!ar || !game.open || document.hidden || showing || book) return stopFrames();
     if (!raf) {
-      previousFlash = -Infinity;
-      pressure = 0;
       if (B.classList.contains('on')) warmNext();
       sampleTime = sampleFrames = 0;
       if (fading) syncFade();
@@ -1397,9 +1388,6 @@
     ay = Math.max(0, ay - (br * 100) / difficulty().points);
     S = Q();
     const b = cr();
-    ad = b;
-    aK = x;
-    flash(0.7);
     effect(am, x, y, 0, 0.45, b, 2);
     for (let i = 0, n = Math.round(5 * q); i < n; i++) {
       const a = Math.random() * 6.283,
@@ -1457,9 +1445,6 @@
       effect(am, x, aN, -i * 0.07, 0.8, c, 3);
     }
     celebrateBurst(0);
-    ad = P[0];
-    aK = F * 0.5;
-    flash(1);
     bo();
     if (b) dispatchEvent(new Event('starsync'));
     const previous = rank()[0];
@@ -1490,7 +1475,7 @@
     celebrationBurst = 0;
     B.classList.add('celebrating');
     perfectQueued = true;
-    for (const color of PAL()) if (!cm[color] && !warmColors.includes(color)) warmColors.push(color);
+    for (const color of PAL()) if (!sheets[color] && !warmColors.includes(color)) warmColors.push(color);
   }
 
   let saveQueued = false;
@@ -1720,48 +1705,46 @@
     pt[i] = 0;
     pd[i] = a;
     ps[i] = e;
-    particleSprite[i] = sprite || (f === 1 ? au(c) : aj(c));
+    particleSprite[i] = sprite || pixels(c);
     pk[i] = f;
     aL = Math.max(aL, clock + a * 1000 + 60);
   }
-  const bq = {},
-    cm = {};
-  function aj(a) {
-    return (
-      bq[a] ||
-      (bq[a] = (() => {
-        const c = document.createElement($5);
-        c.width = c.height = 64;
-        const g = c.getContext('2d'),
-          r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-        r.addColorStop(0, a);
-        r.addColorStop(0.3, a + '99');
-        r.addColorStop(1, a + '00');
-        g.fillStyle = r;
-        g.fillRect(0, 0, 64, 64);
-        return c;
-      })())
-    );
+  // Stamp a stepped circle once per sprite, never one draw per pixel in play.
+  function stampRing(g, x, y, radius, unit) {
+    for (let i = -radius; i <= radius; i++) {
+      const j = Math.round(Math.sqrt(radius * radius - i * i));
+      if (j < Math.abs(i)) continue;
+      for (let sign = -1; sign <= 1; sign += 2) {
+        g.fillRect(x + i * unit, y + sign * j * unit, unit, unit);
+        g.fillRect(x + sign * j * unit, y + i * unit, unit, unit);
+      }
+    }
   }
-  function au(b) {
-    return (
-      cm[b] ||
-      (cm[b] = (() => {
-        const c = document.createElement($5);
-        c.width = c.height = 48;
-        const g = c.getContext('2d');
-        g.fillStyle = b;
-        g.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const a = (i * Math.PI) / 4 - Math.PI / 2,
-            r = i % 2 ? 5 : 22;
-          g.lineTo(24 + Math.cos(a) * r, 24 + Math.sin(a) * r);
-        }
-        g.closePath();
-        g.fill();
-        return c;
-      })())
-    );
+  // One 45 x 70 sheet per palette color. The last rows also hold a
+  // five-pixel glint and a solid chip. Warm these alongside the labels.
+  const sheets = Object.create(null);
+  function pixels(color) {
+    if (sheets[color]) return sheets[color];
+    const cv = document.createElement('canvas');
+    cv.width = 45;
+    cv.height = 70;
+    const g = cv.getContext('2d');
+    g.fillStyle = color;
+    stampRing(g, 22, 22, 22, 1);
+    stampRing(g, 12, 57, 12, 1);
+    stampRing(g, 31, 51, 6, 1);
+    g.fillRect(27, 60, 1, 5);
+    g.fillRect(25, 62, 5, 1);
+    g.fillRect(26, 61, 3, 3);
+    g.fillRect(31, 60, 1, 1);
+    g.fillStyle = '#fff';
+    g.fillRect(27, 62, 1, 1);
+    return sheets[color] = cv;
+  }
+  function wave(x, y, radius, color) {
+    const n = radius < 22 ? 13 : radius < 45 ? 25 : 45;
+    ctx.drawImage(pixels(color), n === 13 ? 25 : 0, n === 45 ? 0 : 45,
+      n, n, x - radius, y - radius, radius * 2, radius * 2);
   }
   // Equal labels share pixels, with independent positions and lifetimes.
   function dropText(sp) {
@@ -1868,7 +1851,7 @@
     const badge = bC.find(b => ay < b.streak && b.streak <= end && b.streak < bB);
     const text = perfectText(n, points, badge && !H.has(badge.id) && badge.label);
     const color = bt > 0 ? gold() : at(n);
-    aj(color);
+    pixels(color);
     const next = G(text, color, badge ? 22 : 17, V(), true);
     next.refs++;
     if (readyText) dropText(readyText);
@@ -1903,6 +1886,8 @@
       ...cd,
       ...I.map((p) => p.color),
       ...lightModes,
+      $0,
+      '#006d86',
       '#ff4f6d',
       '#d92648',
       '#8a8a88',
@@ -1918,18 +1903,12 @@
     const g = scratch.getContext('2d');
     if (!g || !readyText) return;
     const color = bt > 0 ? gold() : at(A + 1);
-    const glow = aj(color);
+    const sheet = pixels(color);
+    g.imageSmoothingEnabled = false;
     g.globalAlpha = 0.5;
-    g.drawImage(glow, 48, 0, 96, 96);
-    if (!V()) g.globalCompositeOperation = 'lighter';
-    g.fillStyle = g.strokeStyle = color;
-    g.fillRect(92, 0, 8, 96);
-    g.lineWidth = 3;
-    g.beginPath();
-    g.arc(96, 48, 32, 0, 6.283);
-    g.stroke();
-    g.drawImage(glow, 72, 32, 12, 12);
-    g.drawImage(au(color), 112, 52, 16, 16);
+    g.drawImage(sheet, 0, 0, 45, 45, 64, 16, 64, 64);
+    g.drawImage(sheet, 25, 60, 5, 5, 72, 32, 12, 12);
+    g.imageSmoothingEnabled = true;
     g.globalCompositeOperation = $6;
     const {cv,w,h} = readyText;
     g.setTransform(0.9, 0, 0, 0.9, 96, 48);
@@ -1982,8 +1961,7 @@
         if (spareText.length < 6) spareText.push(surface());
       } else if (warmColors.length) {
         const h = warmColors.shift();
-        aj(h);
-        au(h);
+        pixels(h);
       } else if (warmText.length) G(...warmText.shift());
     }
     warmNext();
@@ -2002,17 +1980,6 @@
   else setTimeout(prepareAudio, 250);
   // Some touch browsers only allow audio activation on a trusted click.
   game.addEventListener('click', unlockAudio, { passive: true });
-  // Count a multi-pair tap only once. Keep the flash footprint and lifetime.
-  function flash(strength) {
-    const gap = clock - previousFlash;
-    if (gap > 0) {
-      const proximity = Math.max(0, 1 - gap / 900);
-      pressure = Math.min(1, (pressure + 0.42) * proximity);
-      flashGain = 1 - 0.55 * pressure;
-      previousFlash = clock;
-    }
-    Z = strength;
-  }
   const highlights = new Map();
   function beamTint(color) {
     if (!highlights.has(color)) {
@@ -2023,12 +1990,10 @@
     return highlights.get(color);
   }
   function ai(x, y, f, b, d, e) {
-    ad = b;
-    aK = x;
     // Taper only decorative streaks and sparks. All bonus targets stay playable.
     const intensity = z > 0 ? Math.min(1, 0.3 + z * 0.35) : 1;
-    flash(intensity);
-    const spark = aj(b);
+    const spark = pixels(b);
+    const accents = e ? PAL() : null;
     if (e) {
       effect(aF, x, y, 0, 0.55 * intensity, b);
       effect(am, x, y, 0, 0.6, b, 3);
@@ -2046,11 +2011,11 @@
         3 + Math.random() * (e ? 6 : 3),
         b,
         0,
-        spark,
+        accents && i % 3 === 0 ? sheets[accents[i % 4]] || spark : spark,
       );
     }
     if (d && q > 0.5) {
-      const P = PAL();
+      const P = accents || PAL();
       for (let i = 0; i < 14; i++) {
         const a = -Math.PI * (0.15 + Math.random() * 0.7),
           s = 140 + Math.random() * 260;
@@ -2166,30 +2131,39 @@
     if (!RM) effect(am, x, aN, 0, 0.34, color, 2);
   }
   function prepareRelay() {
-    // Only the ring is drawn here. The ribbon supplies the original glyph.
+    // Opposite highlights repeat after half a turn. Each theme uses one
+    // small strip of 12 frames, with the original star visible underneath.
     for (const light of [false, true]) {
-      const color = light ? '#006d86' : cyan;
       const cv = document.createElement('canvas');
-      cv.width = cv.height = 144;
+      cv.width = 40 * 12;
+      cv.height = 40;
       const g = cv.getContext('2d');
-      g.translate(72, 72);
-      g.strokeStyle = color;
-      g.lineWidth = 3;
-      g.beginPath();
-      g.arc(0, 0, 39, 0, 2 * Math.PI);
-      g.stroke();
+      for (let i = 0; i < 12; i++) {
+        const x = i * 40 + 20, angle = i * Math.PI / 12;
+        g.fillStyle = light ? '#006880' : '#32eaff';
+        stampRing(g, x - 1, 19, 8, 2);
+        const dx = 2 * Math.round(8 * Math.cos(angle));
+        const dy = 2 * Math.round(8 * Math.sin(angle));
+        g.fillStyle = light ? '#063651' : '#efffff';
+        g.fillRect(x + dx - 2, 18 + dy, 4, 4);
+        g.fillRect(x - dx - 2, 18 - dy, 4, 4);
+      }
       relaySprites.push(cv);
     }
-    aj(cyan);
+    pixels(cyan);
     G('STAR RELAY', relayInk(), 15);
   }
   function drawRelay() {
     const row = l[relayRow], x = position(row, relayId), y = row.y + row.center;
-    const radius = fs * 1.12;
+    const radius = fs * 0.785;
+    const frame = RM || celebration ? 0 : Math.floor(clock / 85) % 12;
     span(x - radius, x + radius);
     painted(y, radius);
     ctx.globalAlpha = celebration ? 0.58 : 1;
-    ctx.drawImage(relaySprites[V() ? 1 : 0], x - radius, y - radius, radius * 2, radius * 2);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(relaySprites[V() ? 1 : 0], frame * 40, 0, 40, 40,
+      x - radius, y - radius, radius * 2, radius * 2);
+    ctx.imageSmoothingEnabled = true;
     ctx.globalAlpha = 1;
   }
   function da(o) {
@@ -2206,7 +2180,7 @@
     releasePairs(j);
     bS(G, H);
     const D = BP.best < M;
-    const transient = aF.length || am.length || av.length || Z > 0 || f < aL;
+    const transient = aF.length || am.length || av.length || f < aL;
     if (!D && !transient && !countdown && relayRow < 0) {
       if (cq) {
         clearEffects();
@@ -2214,26 +2188,22 @@
       }
       return;
     }
-    // Clear first so the flash can use normal blending. Canvas 'copy'
-    // can trigger a full-surface composite on every frame of a streak.
     clearEffects();
     if (D) painted(aN, Math.max(Math.abs(B - aN), Math.abs(C - aN),
       Math.abs(l[0].y + l[0].bottom - aN), Math.abs(l[1].y + l[1].top - aN), fs * 1.4) + 2);
     cq = !0;
     const n = bt > 0 || z > 0 ? gold() : ao > 0 ? PAL()[Math.floor(f / 150) % 4] : at();
-    if (Z > 0) {
-      const R = Math.max(120, Math.min(F * 0.6, aB * 0.8));
-      ctx.globalAlpha = Math.min(1, Z) * 0.5 * g * flashGain;
-      span(aK - R, aK + R);
-      painted(aN, R);
-      ctx.drawImage(aj(ad), aK - R, aN - R, R * 2, R * 2);
-      Z -= o * 3.2;
-    }
+    ctx.imageSmoothingEnabled = false;
     const additive = !L && D;
     if (additive) ctx.globalCompositeOperation = E;
     if (D) {
       const k = 1 - BP.best / M;
       ctx.globalAlpha = k * 0.75 * g;
+      if (!RM && k > 0.4) {
+        const size = fs * 0.36;
+        span(BP.bx - size, BP.bx + size);
+        ctx.drawImage(pixels(n), 25, 60, 5, 5, BP.bx - size / 2, aN - size / 2, size, size);
+      }
       ctx.strokeStyle = n;
       ctx.lineWidth = 1 + k * 2.5;
       ctx.lineCap = 'round';
@@ -2246,11 +2216,8 @@
       if (BP.best <= j) {
         const p = (f % 520) / 520;
         ctx.globalAlpha = (1 - p) * 0.8 * g;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
         span(BP.bx - fs * 1.4, BP.bx + fs * 1.4);
-        ctx.arc(BP.bx, aN, fs * (0.5 + p * 0.9), 0, 6.283);
-        ctx.stroke();
+        wave(BP.bx, aN, fs * (0.5 + p * 0.9), n);
       }
     }
     if (BP.best <= j) {
@@ -2306,13 +2273,9 @@
       const radius = 8 + (1 - Math.pow(1 - p, 3)) * fs * 2.4;
       if (r.x + radius < -3 || r.x - radius > F + 3) continue;
       ctx.globalAlpha = (1 - p) * 0.9 * g;
-      ctx.strokeStyle = r.c;
-      ctx.lineWidth = r.w * (1 - p * 0.5);
-      ctx.beginPath();
-      span(r.x - radius - r.w, r.x + radius + r.w);
-      painted(r.y, radius + r.w);
-      ctx.arc(r.x, r.y, radius, 0, 6.283);
-      ctx.stroke();
+      span(r.x - radius, r.x + radius);
+      painted(r.y, radius);
+      wave(r.x, r.y, radius, r.c);
     }
     if (f < aL) {
       const particleGain = L ? g * 0.9 : g;
@@ -2334,18 +2297,22 @@
           pvy[i] = pvy[i] * 0.94 + (pk[i] === 1 ? 180 * o : 0);
           px[i] += pvx[i] * o;
           py[i] += pvy[i] * o;
-          const s = ps[i] * (1 - p * 0.6);
+          const glint = pk[i] === 1 || (i & 3) === 0;
+          const s = glint ? Math.min(6, ps[i]) * (1 - p * 0.52) : (p < 0.48 ? 1.5 : 1);
           // Keep simulating offscreen particles so they can re-enter unchanged.
           if (px[i] + s < -1 || px[i] - s > F + 1 ||
               py[i] + s < low || py[i] - s > high) continue;
           ctx.globalAlpha = (1 - p) * (pk[i] === 1 ? sparkGain : particleGain);
           span(px[i] - s, px[i] + s);
           painted(py[i], s);
-          ctx.drawImage(particleSprite[i], px[i] - s, py[i] - s, s * 2, s * 2);
+          const side = glint ? 5 : 1;
+          ctx.drawImage(particleSprite[i], glint ? 25 : 31, 60, side, side,
+            px[i] - s, py[i] - s, s * 2, s * 2);
         }
       }
     }
     if (relayRow >= 0) drawRelay();
+    else ctx.imageSmoothingEnabled = true;
     for (let i = av.length - 1; i >= 0; i--) {
       const m = av[i];
       if (countdown && m.t <= 0) clearCentre(m);
@@ -2427,11 +2394,10 @@
       clock >= aL &&
       !aF.length &&
       !am.length &&
-      !av.length &&
-      Z <= 0
+      !av.length
     ) {
       clearEffects();
-      // Leave one static halo when the celebration loop sleeps.
+      // Leave one static ring when the celebration loop sleeps.
       if (relayRow >= 0) drawRelay();
       cq = relayRow >= 0;
       return;
@@ -2459,10 +2425,7 @@
     clearStreak();
     best = taps = T = bD = ac = ay = bs = meteorCooldown = meteorTaps = tapProgress = 0;
     displayPins();
-    previousFlash = -Infinity;
-    pressure = 0;
-    flashGain = 1;
-    z = celebration = celebrationAge = celebrationBurst = Z = aL = 0;
+    z = celebration = celebrationAge = celebrationBurst = aL = 0;
     reverseFlip = false;
     remaining = skyId = tone = 0;
     aw = 1;
