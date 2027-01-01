@@ -54,24 +54,27 @@
   }
   B.innerHTML =
     '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ss-loss" aria-hidden="true"></span><i><span class="ss-glint"></span></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
-  // Present effects on a separate canvas surface where available. Keep
-  // drawing in the game frame so the ring and hit test use the same positions.
-  let cvs = B.querySelector('canvas.fx');
-  function effectsContext() {
-    if (typeof cvs.transferControlToOffscreen === 'function') {
+  // The upper layer is sampled with the ribbons. The lower layer can
+  // keep its last frame while the ring, links and score continue moving.
+  function layer(element) {
+    if (typeof element.transferControlToOffscreen === 'function') {
       try {
-        const surface = cvs.transferControlToOffscreen();
+        const surface = element.transferControlToOffscreen();
         const context = surface.getContext('2d');
-        if (context) return context;
+        if (context) return {element, context};
       } catch (_) {}
-      // Once transferred, a placeholder cannot become a regular 2D canvas.
-      const copy = cvs.cloneNode(false);
-      cvs.replaceWith(copy);
-      cvs = copy;
+      const copy = element.cloneNode(false);
+      element.replaceWith(copy);
+      element = copy;
     }
-    return cvs.getContext('2d');
+    return {element, context:element.getContext('2d')};
   }
-  const ctx = effectsContext(), fxSurface = ctx.canvas;
+  const {element:cvs, context:ctx} = layer(B.querySelector('canvas.fx'));
+  const back = document.createElement('canvas');
+  back.className = 'fx';
+  back.setAttribute('aria-hidden', 'true');
+  cvs.before(back);
+  const {element:burstCanvas, context:burstCtx} = layer(back);
   const hud = B.querySelector('.hud'),
     sc = hud.querySelector('b'),
     bar = hud.querySelector('i'),
@@ -372,21 +375,27 @@
   }
   let ar = !1,
     q = RM ? 0.5 : 1,
-    frameScale = 1,
-    sampleTime = 0,
-    sampleFrames = 0,
+    busyUntil = 0,
+    nextBurst = 0,
+    lastBurst = -Infinity,
     cq = !1,
     aL = 0,
     pn = 0;
   let labelScale = 1;
-  let F = 0,
+  // 390px mobile viewport in V4.8: a 365-unit field, 28px type and
+  // a 49-unit star cell. Freeze word advances, including their padding,
+  // so platform font metrics cannot change a match or a meteor slot.
+  const F = 365, fs = 28, bk = 24 * 1.3;
+  const wordWidths = [
+    [181.921875,143.28125,96.96875,124.28125,205.25,117.28125],
+    [157.921875,142.609375,169.09375,161.921875]
+  ];
+  let fieldScale = 1,
     aM = 0,
     bN = 40,
-    bk = 28,
     dpr = 1,
     sx = 1,
     sy = 1,
-    fs = 40,
     aN = 0;
   const V = () => document.documentElement.dataset.theme === 'light';
   // Save the look and sound of this ascension across reloads.
@@ -853,24 +862,27 @@
     b.append(c);
     B.append(b);
     const d = W[k].map((w) => `<span>${w}</span><em><i aria-hidden="true"></i>★</em>`).join('');
-    let a = d;
-    c.innerHTML = a;
-    for (
-      let i = 0;
-      i < 32 && c.scrollWidth < Math.max(innerWidth, screen.width || 0, screen.height || 0) + 240;
-      i++
-    ) {
-      a += d;
-      c.innerHTML = a;
+    // Match the reference loop length, including the two lower phrases.
+    const copies = k ? 2 : 1;
+    c.innerHTML = d.repeat(copies * 2);
+    const allStars = [], baseStars = [], widths = [];
+    let left = 0;
+    for (let i = 0; i < c.childElementCount; i++) {
+      const width = i % 2 ? 49 : wordWidths[k][(i >> 1) % W[k].length];
+      widths.push(width);
+      allStars.push(left + width / 2);
+      if (i % 2) baseStars.push(left + width / 2);
+      left += width;
     }
-    c.innerHTML = a + a;
     // One fade surface per ribbon. The original glyphs still define hit positions.
     const ghosts = document.createElement('div');
     ghosts.className = 'ss-ghosts';
     ghosts.setAttribute('aria-hidden', 'true');
     ghosts.innerHTML = '<b>★</b>'.repeat(c.childElementCount / 2);
     c.append(ghosts);
-    return { row: b, tr: c, ghosts, dir: k ? 1 : -1, stars: [], half: 0, offset: 0 };
+    const half = left / 2;
+    return {row:b, tr:c, ghosts, dir:k ? 1 : -1, widths, baseStars, allStars,
+      stars:baseStars, half, origin:0, offset:k ? -half : 0, scale:1};
   });
   // Bring the moving text closer to each panel color without changing star or HUD colors.
   function ribbonContrast() {
@@ -884,7 +896,7 @@
     else if (offset < -r.half) offset += r.half;
     r.offset = offset;
     r.x = r.origin + offset;
-    r.tr.style.transform = 'translate3d(' + offset + 'px,0,0)';
+    r.tr.style.transform = 'translate3d(' + offset * r.scale + 'px,0,0)';
   }
   // Reuse each native animation until the strip is resized.
   let ribbonSpeed = 0, lastRateAt = 0;
@@ -962,47 +974,62 @@
         r.motion.playbackRate = 1;
         r.motion.effect.updateTiming(timing);
       }
-      else r.motion = r.tr.animate({transform:[$1, 'translate3d(' + -r.half + 'px,0,0)']},
+      else r.motion = r.tr.animate({transform:[$1, 'translate3d(' + -r.half * r.scale + 'px,0,0)']},
         {...timing, iterations:Infinity});
       r.motion.startTime = document.timeline.currentTime;
     }
   }
   let headroom = 0, canvasHeight = 0;
-  // Track both axes of visible effects, including delayed draws.
-  // Clear last frame's bounds before collecting the next set.
-  let dirtyLeft = -Infinity, dirtyRight = Infinity;
-  let dirtyTop = -Infinity, dirtyBottom = Infinity;
-  function span(left, right) {
-    if (left < dirtyLeft) dirtyLeft = left;
-    if (right > dirtyRight) dirtyRight = right;
+  // Independent dirty bounds let a skipped burst retain its pixels.
+  function bounds(context) {
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    function span(a, b) { left = Math.min(left, a); right = Math.max(right, b); }
+    function painted(y, r) { top = Math.min(top, y - r); bottom = Math.max(bottom, y + r); }
+    function clear() {
+      if (right > left && bottom > top)
+        context.clearRect(left - 4, top - 4, right - left + 8, bottom - top + 8);
+      left = top = Infinity;
+      right = bottom = -Infinity;
+    }
+    return {span, painted, clear};
   }
-  function painted(y, radius) {
-    dirtyTop = Math.min(dirtyTop, y - radius);
-    dirtyBottom = Math.max(dirtyBottom, y + radius);
-  }
-  function clearEffects() {
-    const top = Math.max(-headroom - 1, Math.floor(dirtyTop) - 4);
-    const bottom = Math.min(canvasHeight - headroom + 1, Math.ceil(dirtyBottom) + 4);
-    const left = Math.max(-1, Math.floor(dirtyLeft) - 4);
-    const right = Math.min(F + 1, Math.ceil(dirtyRight) + 4);
-    if (bottom > top && right > left) ctx.clearRect(left, top, right - left, bottom - top);
-    dirtyLeft = Infinity;
-    dirtyRight = -Infinity;
-    dirtyTop = Infinity;
-    dirtyBottom = -Infinity;
+  const {span, painted, clear:clearEffects} = bounds(ctx);
+  const bursts = bounds(burstCtx);
+  function sizeLayer(context, width, height) {
+    const surface = context.canvas;
+    if (surface.width !== width) surface.width = width;
+    if (surface.height !== height) surface.height = height;
+    const x = width / F, y = height / canvasHeight;
+    context.setTransform(x, 0, 0, y, 0, headroom * y);
+    context.clearRect(-1, -headroom - 1, F + 2, canvasHeight + 2);
   }
   const U = () => {
     if (!game.open || !B.clientWidth) return;
     sampleRows();
     stopRows();
     passStart = -Infinity;
-    const oldWidth = F;
-    const oldX = relayRow >= 0 ? position(l[relayRow], relayId) : -1;
-    const d = l.map(r => r.half ? r.offset / r.half : r.dir < 0 ? 0 : -1);
-    for (const r of l) r.tr.style.transform = 'none';
-    F = B.clientWidth;
-    // Scale the existing high-resolution sprites, without expanding the cache.
-    labelScale = aG || F <= 600 ? 1 : Math.min(1.6, 1 + (F - 600) / 1000);
+    clearEffects();
+    bursts.clear();
+    nextBurst = 0;
+    const cssWidth = B.getBoundingClientRect().width || B.clientWidth;
+    fieldScale = cssWidth / F;
+    labelScale = Math.min(1, 1.85 / fieldScale);
+    B.style.fontSize = fs * fieldScale + 'px';
+    B.style.gap = 12 * fieldScale + 'px';
+    for (const r of l) {
+      r.tr.style.transform = 'none';
+      // Round boundaries, not individual advances, to avoid accumulated
+      // subpixel error. Both copies must be exactly the same width.
+      let edge = 0, prev = 0;
+      const count = r.widths.length / 2;
+      for (let i = 0; i < count; i++) {
+        edge += r.widths[i];
+        const next = Math.round(edge * fieldScale * 64) / 64;
+        const width = next - prev + 'px';
+        r.tr.children[i].style.width = r.tr.children[i + count].style.width = width;
+        prev = next;
+      }
+    }
     const last = l[1].row,
       first = l[0].row;
     B.style.setProperty('--ribbon-end', last.offsetTop + last.offsetHeight + 'px');
@@ -1010,30 +1037,23 @@
     B.style.setProperty('--headroom', instructions.getBoundingClientRect().height + 'px');
     B.classList.add('full-fx');
     const c = cvs.getBoundingClientRect();
-    headroom = B.getBoundingClientRect().top - c.top;
-    canvasHeight = c.height;
-    dirtyLeft = -Infinity;
-    dirtyRight = Infinity;
-    dirtyTop = -Infinity;
-    dirtyBottom = Infinity;
-    // Bound high-DPI allocation independently of the DOM ribbons and HUD.
-    const budget = Math.sqrt(1600000 / Math.max(1, F * canvasHeight));
+    headroom = (B.getBoundingClientRect().top - c.top) / fieldScale;
+    canvasHeight = c.height / fieldScale;
+    const budget = Math.sqrt(1600000 / Math.max(1, cssWidth * c.height));
     dpr = Math.min(aG ? 1.5 : 2, window.devicePixelRatio || 1, Math.max(1, budget));
-    const width = Math.max(1, Math.round(F * dpr));
-    const height = Math.max(1, Math.round(canvasHeight * dpr));
-    if (fxSurface.width !== width) fxSurface.width = width;
-    if (fxSurface.height !== height) fxSurface.height = height;
-    sx = fxSurface.width / (c.width || F || 1);
-    sy = fxSurface.height / (canvasHeight || 1);
-    ctx.setTransform(sx, 0, 0, sy, 0, headroom * sy);
-    fs = parseFloat(getComputedStyle(B).fontSize) || 40;
+    sizeLayer(ctx, Math.round(cssWidth * dpr), Math.max(1, Math.round(c.height * dpr)));
+    sx = ctx.canvas.width / F;
+    sy = ctx.canvas.height / canvasHeight;
+    // The pixel-art sheet needs at most 1.5 samples per game unit.
+    const density = Math.min(sx, 1.5);
+    sizeLayer(burstCtx, Math.round(F * density), Math.max(1, Math.round(canvasHeight * density)));
+    burstCtx.imageSmoothingEnabled = false;
     const a = l[0].row,
       b = l[1].row;
-    aM = a.offsetTop + a.offsetHeight * 0.25;
-    bN = Math.max(24, b.offsetTop + b.offsetHeight * 0.75 - aM);
-    bk = Math.min(34, Math.max(24, a.offsetHeight * 0.34)) * (aG ? 1.3 : 1);
-    aN = (a.offsetTop + b.offsetTop + b.offsetHeight) / 2;
-    l.forEach((r, i) => {
+    aM = (a.offsetTop + a.offsetHeight * 0.25) / fieldScale;
+    bN = Math.max(24, (b.offsetTop + b.offsetHeight * 0.75) / fieldScale - aM);
+    aN = (a.offsetTop + b.offsetTop + b.offsetHeight) / (2 * fieldScale);
+    l.forEach((r) => {
       const f = r.tr.getBoundingClientRect(),
         k = r.tr.querySelector('em'),
         h = getComputedStyle(k);
@@ -1057,41 +1077,25 @@
       }
       r.top = j ? p - m.actualBoundingBoxAscent - f.top : e.top - f.top;
       r.bottom = j ? p + m.actualBoundingBoxDescent - f.top : e.bottom - f.top;
+      r.top /= fieldScale;
+      r.bottom /= fieldScale;
       r.center = (r.top + r.bottom) / 2;
       r.motion = null;
-      r.half = f.width / 2;
-      // Canvas and ribbons move together, including during a resize.
-      r.origin = f.left - c.left;
-      r.y = f.top - c.top - headroom;
-      r.baseStars = [];
-      r.allStars = [];
-      for (const n of r.tr.children) {
-        if (n === r.ghosts) continue;
-        const g = n.getBoundingClientRect();
-        const center = g.left - f.left + g.width / 2;
-        r.allStars.push(center);
-        if (n.tagName === 'EM') r.baseStars.push(center);
-      }
-      r.stars = z > 0 ? r.allStars : r.baseStars;
+      r.scale = f.width / (2 * r.half);
+      r.y = (f.top - c.top) / fieldScale - headroom;
     });
-    // Finish both geometry reads before writing any ghost positions.
-    l.forEach((r, i) => {
+    for (const r of l) {
       r.baseStars.forEach((x, index) => {
-        r.ghosts.children[index].style.left = x + 'px';
+        r.ghosts.children[index].style.left = x * r.scale + 'px';
       });
-      place(r, d[i] * r.half);
-    });
-    if (relayRow >= 0 && oldWidth > 0) {
-      const now = position(l[relayRow], relayId);
-      // A viewport change should not count as dropping the relay.
-      if (now <= 0 || now >= F) rescueRelay(oldX * F / oldWidth);
+      place(r, r.offset);
     }
     S = Q();
   };
   U();
   if ('ResizeObserver' in window) {
     const geometryKey = () =>
-      [B.clientWidth, l[0].row.offsetTop, instructions.offsetHeight, cvs.clientHeight, ...l.flatMap((r) => [r.row.offsetHeight, r.tr.getBoundingClientRect().width])].join(
+      [B.getBoundingClientRect().width, l[0].row.offsetTop, instructions.offsetHeight, cvs.clientHeight, ...l.flatMap((r) => [r.row.offsetHeight, r.tr.getBoundingClientRect().width])].join(
         ':',
       );
     let aY = geometryKey();
@@ -1129,7 +1133,7 @@
     if (!ar || !game.open || document.hidden || showing || book) return stopFrames();
     if (!raf) {
       if (B.classList.contains('on')) warmNext();
-      sampleTime = sampleFrames = 0;
+      nextBurst = 0;
       if (fading) syncFade();
       cp = performance.now();
       raf = requestAnimationFrame(ch);
@@ -1239,12 +1243,12 @@
     return e;
   }
   const aE = () =>
-    Math.max(aG ? 22 : 11, Math.max(bk * (1 - Math.min(0.35, A * 0.012)), vis * 0.16) * difficulty().tolerance) *
+    Math.max(22, Math.max(bk * (1 - Math.min(0.35, A * 0.012)), vis * 0.16) * difficulty().tolerance) *
     I[M].window *
     (z > 0 ? 1.6 : 1);
   function Q() {
     const v = (ba + (cP - ba) * Math.pow(ay / bB, 0.7)) * difficulty().speed;
-    return (v / Math.hypot(1, v / (6 * fs * K))) * frameScale * I[M].rate;
+    return (v / Math.hypot(1, v / (6 * fs * K))) * I[M].rate;
   }
   function cE(d, relayBonus = 0) {
     const a = ay;
@@ -1401,7 +1405,7 @@
   function prepareFeedback() {
     if (!RM && !pulse) pulse = idleEffect(sc, pulseFrames, pulseTiming);
     if (!glint) glint = idleEffect(bar.firstElementChild, glintFrames, glintTiming);
-    if (shake) for (const [el, amount] of [[hud, 7], [cvs, 6]]) {
+    if (shake) for (const [el, amount] of [[hud, 7], [cvs, 6], [burstCanvas, 6]]) {
       if (shakes.has(el)) continue;
       const anim = idleEffect(el, shakeFrames(amount), shakeTiming);
       if (anim) shakes.set(el, anim);
@@ -1445,6 +1449,7 @@
     // Shake the meter and impact, never the moving targets.
     cF(hud, 7);
     cF(cvs, 6);
+    cF(burstCanvas, 6);
 
     bl(0, !0);
     aO(22);
@@ -1674,7 +1679,7 @@
       if (e.pointerType === 'mouse' && !B.contains(e.target)) return;
       if (document.activeElement !== B) B.focus({ preventScroll: true });
       // Judge the current alignment once on contact, including the mobile margins.
-      if (e.target === B || e.pointerType === 'mouse') cl(e.offsetX, e.offsetY);
+      if (e.target === B || e.pointerType === 'mouse') cl(e.offsetX / fieldScale, e.offsetY / fieldScale);
       else cl(F / 2, aN);
       unlockAudio(e);
     },
@@ -1684,7 +1689,7 @@
   function focusGame() {
     if (game.open) {
       B.focus({ preventScroll: true });
-      if (!l[0].half) U();
+      if (!l[0].scale || !canvasHeight) U();
       earn();
     }
     cu();
@@ -1789,9 +1794,9 @@
     g.fillRect(27, 62, 1, 1);
     return sheets[color] = cv;
   }
-  function wave(x, y, radius, color) {
+  function wave(x, y, radius, color, target = ctx) {
     const n = radius < 22 ? 13 : radius < 45 ? 25 : 45;
-    ctx.drawImage(pixels(color), n === 13 ? 25 : 0, n === 45 ? 0 : 45,
+    target.drawImage(pixels(color), n === 13 ? 25 : 0, n === 45 ? 0 : 45,
       n, n, x - radius, y - radius, radius * 2, radius * 2);
   }
   // Equal labels share pixels, with independent positions and lifetimes.
@@ -2217,6 +2222,100 @@
     ctx.imageSmoothingEnabled = true;
     ctx.globalAlpha = 1;
   }
+  // Throttle decorative pixels independently. Advance the original
+  // simulation on every tick so skipped paints never delay the next hit.
+  function decorate(o, f, L, g) {
+    const ctx = burstCtx, {span, painted} = bursts;
+    const crowded = am.length >= 5 || av.length >= 5 || aF.length >= 3 || celebration;
+    if (crowded) busyUntil = Math.max(busyUntil, cp + 220);
+    // Reserve the last third of a tight frame for the browser to present
+    // the tracks. Bound the hold so particles still move under sustained load.
+    const shortOnTime = performance.now() - cp > cadence * 650;
+    if (shortOnTime) busyUntil = Math.max(busyUntil, cp + 450);
+    const render = cp + 0.8 >= nextBurst && (!shortOnTime || cp - lastBurst >= 75);
+    if (render) {
+      bursts.clear();
+      lastBurst = cp;
+      nextBurst = cp < busyUntil ? cp + 1000 / 30 : cp;
+    }
+    for (let i = aF.length - 1; i >= 0; i--) {
+      const b = aF[i];
+      b.t += o;
+      if (b.t < 0) continue;
+      const p = b.t / b.dur;
+      if (p >= 1) {
+        release(aF, i);
+        continue;
+      }
+      if (!render) continue;
+      const a = (1 - p) * g,
+        h = bN * (p < 0.3 ? 0.2 + (p / 0.3) * 0.8 : 1),
+        K = aM + (bN - h) / 2,
+        w = 3 + 22 * (1 - p);
+      ctx.fillStyle = b.c;
+      ctx.globalAlpha = a * 0.18;
+      span(b.x - w / 2, b.x + w / 2);
+      painted(K + h / 2, h / 2);
+      ctx.fillRect(b.x - w / 2, K, w, h);
+      ctx.globalAlpha = a * 0.5;
+      ctx.fillRect(b.x - w / 6, K, w / 3, h);
+      ctx.globalAlpha = L ? a * 0.85 : a;
+      ctx.fillStyle = L ? b.c : beamTint(b.c);
+      ctx.fillRect(b.x - 1, K, 2, h);
+    }
+    for (let i = am.length - 1; i >= 0; i--) {
+      const r = am[i];
+      r.t += o;
+      if (r.t < 0) continue;
+      const p = r.t / r.dur;
+      if (p >= 1) {
+        release(am, i);
+        continue;
+      }
+      if (!render) continue;
+      const radius = 8 + (1 - Math.pow(1 - p, 3)) * fs * 2.4;
+      if (r.x + radius < -3 || r.x - radius > F + 3) continue;
+      ctx.globalAlpha = (1 - p) * 0.9 * g;
+      span(r.x - radius, r.x + radius);
+      painted(r.y, radius);
+      wave(r.x, r.y, radius, r.c, ctx);
+    }
+    if (f < aL) {
+      const particleGain = L ? g * 0.9 : g;
+      const sparkGain = celebration > 0 ? (L ? 0.9 : 1) : particleGain;
+      const low = -headroom - 1, high = canvasHeight - headroom + 1;
+      for (let word = 0; word < live.length; word++) {
+        let bits = live[word];
+        while (bits) {
+          const bit = bits & -bits;
+          bits ^= bit;
+          const i = word * 32 + 31 - Math.clz32(bit);
+          pt[i] += o;
+          const p = pt[i] / pd[i];
+          if (p >= 1) {
+            live[word] &= ~bit;
+            continue;
+          }
+          pvx[i] *= 0.94;
+          pvy[i] = pvy[i] * 0.94 + (pk[i] === 1 ? 180 * o : 0);
+          px[i] += pvx[i] * o;
+          py[i] += pvy[i] * o;
+          if (!render) continue;
+          const glint = pk[i] === 1 || (i & 3) === 0;
+          const s = glint ? Math.min(6, ps[i]) * (1 - p * 0.52) : (p < 0.48 ? 1.5 : 1);
+          // Keep simulating offscreen particles so they can re-enter unchanged.
+          if (px[i] + s < -1 || px[i] - s > F + 1 ||
+              py[i] + s < low || py[i] - s > high) continue;
+          ctx.globalAlpha = (1 - p) * (pk[i] === 1 ? sparkGain : particleGain);
+          span(px[i] - s, px[i] + s);
+          painted(py[i], s);
+          const side = glint ? 5 : 1;
+          ctx.drawImage(particleSprite[i], glint ? 25 : 31, 60, side, side,
+            px[i] - s, py[i] - s, s * 2, s * 2);
+        }
+      }
+    }
+  }
   function da(o) {
     const L = V(),
       E = L ? $6 : 'lighter',
@@ -2231,8 +2330,11 @@
     releasePairs(j);
     bS(G, H);
     const D = BP.best < M;
-    const transient = aF.length || am.length || av.length || f < aL;
+    const transient = av.length;
+    const hasBursts = aF.length || am.length || f < aL;
     if (!D && !transient && !countdown && relayRow < 0) {
+      if (hasBursts) decorate(o, f, L, g);
+      else bursts.clear();
       if (cq) {
         clearEffects();
         cq = !1;
@@ -2288,80 +2390,6 @@
     // Keep alignment highlights additive. Stack bursts with normal alpha
     // so overlapping particles retain their hues instead of clipping to white.
     if (additive) ctx.globalCompositeOperation = $6;
-    for (let i = aF.length - 1; i >= 0; i--) {
-      const b = aF[i];
-      b.t += o;
-      if (b.t < 0) continue;
-      const p = b.t / b.dur;
-      if (p >= 1) {
-        release(aF, i);
-        continue;
-      }
-      const a = (1 - p) * g,
-        h = bN * (p < 0.3 ? 0.2 + (p / 0.3) * 0.8 : 1),
-        K = aM + (bN - h) / 2,
-        w = 3 + 22 * (1 - p);
-      ctx.fillStyle = b.c;
-      ctx.globalAlpha = a * 0.18;
-      span(b.x - w / 2, b.x + w / 2);
-      painted(K + h / 2, h / 2);
-      ctx.fillRect(b.x - w / 2, K, w, h);
-      ctx.globalAlpha = a * 0.5;
-      ctx.fillRect(b.x - w / 6, K, w / 3, h);
-      ctx.globalAlpha = L ? a * 0.85 : a;
-      ctx.fillStyle = L ? b.c : beamTint(b.c);
-      ctx.fillRect(b.x - 1, K, 2, h);
-    }
-    for (let i = am.length - 1; i >= 0; i--) {
-      const r = am[i];
-      r.t += o;
-      if (r.t < 0) continue;
-      const p = r.t / r.dur;
-      if (p >= 1) {
-        release(am, i);
-        continue;
-      }
-      const radius = 8 + (1 - Math.pow(1 - p, 3)) * fs * 2.4;
-      if (r.x + radius < -3 || r.x - radius > F + 3) continue;
-      ctx.globalAlpha = (1 - p) * 0.9 * g;
-      span(r.x - radius, r.x + radius);
-      painted(r.y, radius);
-      wave(r.x, r.y, radius, r.c);
-    }
-    if (f < aL) {
-      const particleGain = L ? g * 0.9 : g;
-      const sparkGain = celebration > 0 ? (L ? 0.9 : 1) : particleGain;
-      const low = -headroom - 1, high = canvasHeight - headroom + 1;
-      for (let word = 0; word < live.length; word++) {
-        let bits = live[word];
-        while (bits) {
-          const bit = bits & -bits;
-          bits ^= bit;
-          const i = word * 32 + 31 - Math.clz32(bit);
-          pt[i] += o;
-          const p = pt[i] / pd[i];
-          if (p >= 1) {
-            live[word] &= ~bit;
-            continue;
-          }
-          pvx[i] *= 0.94;
-          pvy[i] = pvy[i] * 0.94 + (pk[i] === 1 ? 180 * o : 0);
-          px[i] += pvx[i] * o;
-          py[i] += pvy[i] * o;
-          const glint = pk[i] === 1 || (i & 3) === 0;
-          const s = glint ? Math.min(6, ps[i]) * (1 - p * 0.52) : (p < 0.48 ? 1.5 : 1);
-          // Keep simulating offscreen particles so they can re-enter unchanged.
-          if (px[i] + s < -1 || px[i] - s > F + 1 ||
-              py[i] + s < low || py[i] - s > high) continue;
-          ctx.globalAlpha = (1 - p) * (pk[i] === 1 ? sparkGain : particleGain);
-          span(px[i] - s, px[i] + s);
-          painted(py[i], s);
-          const side = glint ? 5 : 1;
-          ctx.drawImage(particleSprite[i], glint ? 25 : 31, 60, side, side,
-            px[i] - s, py[i] - s, s * 2, s * 2);
-        }
-      }
-    }
     if (relayRow >= 0) drawRelay();
     else ctx.imageSmoothingEnabled = true;
     for (let i = av.length - 1; i >= 0; i--) {
@@ -2397,6 +2425,8 @@
     }
     ctx.setTransform(sx, 0, 0, sy, 0, headroom * sy);
     ctx.globalAlpha = 1;
+    if (hasBursts) decorate(o, f, L, g);
+    else bursts.clear();
   }
   function ch(t) {
     raf = 0;
@@ -2410,16 +2440,7 @@
     if (elapsed > 0) {
       const sample = Math.min(elapsed, 0.05, 2 * cadence);
       cadence += (sample - cadence) * (stalled ? 0.08 : 0.18);
-      sampleTime += a;
-      sampleFrames++;
-      if (sampleTime >= 1.5) {
-        const scale = Math.min(1, (0.024 * sampleFrames) / sampleTime);
-        if (scale !== frameScale && (scale === 1 || Math.abs(scale - frameScale) >= 0.05)) {
-          frameScale = scale;
-          S = Q();
-        }
-        sampleTime = sampleFrames = 0;
-      }
+      if (stalled || elapsed > 0.024) busyUntil = t + 450;
     }
     clock += a * 1000;
     // Never rewind visible ribbons after a late frame. Scoring and effects
@@ -2448,6 +2469,7 @@
       !av.length
     ) {
       clearEffects();
+      bursts.clear();
       // Leave one static ring when the celebration loop sleeps.
       if (relayRow >= 0) drawRelay();
       cq = relayRow >= 0;
@@ -2490,7 +2512,9 @@
     stopRows();
     vis = S = ba;
     cadence = 1 / 60;
-    frameScale = 1;
+    busyUntil = nextBurst = 0;
+    lastBurst = -Infinity;
+    bursts.clear();
     for (const list of [aF, am, av]) while (list.length) release(list, list.length - 1);
     pd.fill(0);
     live.fill(0);
