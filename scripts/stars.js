@@ -54,8 +54,24 @@
   }
   B.innerHTML =
     '<canvas class="fx" aria-hidden="true"></canvas><div class="hud"><div class="ss-score"><span class="t">Taps</span><b>0</b></div><div class="ss-progress"><div class="ss-meta"><span class="bdg"></span></div><span class="meter" role="progressbar" aria-label="Ascension progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="ss-loss" aria-hidden="true"></span><i><span class="ss-glint"></span></i></span></div><div class="ss-rank"><span class="t">Ascension</span><span class="ss-level">1</span></div></div><div class="ss-celebration" role="status" aria-live="polite"><small></small><strong></strong><span></span><span class="ss-continue">Tap to continue</span></div>';
-  const cvs = B.querySelector('canvas.fx'),
-    ctx = cvs.getContext('2d');
+  // Present effects on a separate canvas surface where available. Keep
+  // drawing in the game frame so the ring and hit test use the same positions.
+  let cvs = B.querySelector('canvas.fx');
+  function effectsContext() {
+    if (typeof cvs.transferControlToOffscreen === 'function') {
+      try {
+        const surface = cvs.transferControlToOffscreen();
+        const context = surface.getContext('2d');
+        if (context) return context;
+      } catch (_) {}
+      // Once transferred, a placeholder cannot become a regular 2D canvas.
+      const copy = cvs.cloneNode(false);
+      cvs.replaceWith(copy);
+      cvs = copy;
+    }
+    return cvs.getContext('2d');
+  }
+  const ctx = effectsContext(), fxSurface = ctx.canvas;
   const hud = B.querySelector('.hud'),
     sc = hud.querySelector('b'),
     bar = hud.querySelector('i'),
@@ -63,6 +79,10 @@
     meter = hud.querySelector('.meter'),
     loss = meter.firstElementChild,
     level = hud.querySelector('.ss-level');
+  // Keep the frequently changing HUD layers separate from the tracks.
+  cvs.style.willChange = 'transform';
+  hud.style.contain = 'layout style';
+  hud.style.willChange = sc.style.willChange = bar.firstElementChild.style.willChange = 'transform';
   const I = [
     { name: 'Classic', color: $7, window: 1, rate: 1, gain: 1 },
     { name: 'Rush', color: '#ff9f43', window: 1, rate: 1.6, gain: 2 },
@@ -96,6 +116,28 @@
   // permanent glyphs, even IDs are temporary Meteor Shower targets.
   let relayRow = -1, relayId = -1, charge = 0, chain = 0, rescueX = -1, nextRescue = 0;
   const relaySprites = [];
+  // The carrier changes on contact. Its single visible ring follows the
+  // moving destination, including when a quick second pass redirects it.
+  let passStart = -Infinity, passDuration = 120, fromX = 0, fromY = 0;
+  let ringX = 0, ringY = 0;
+  function locateRing() {
+    const row = l[relayRow];
+    ringX = position(row, relayId);
+    ringY = row.y + row.center;
+    const t = (clock - passStart) / passDuration;
+    if (t >= 1) return;
+    const remaining = (1 - t) * (1 - t) * (1 + 2 * t);
+    ringX += (fromX - ringX) * remaining;
+    ringY += (fromY - ringY) * remaining;
+  }
+  function launchRing() {
+    if (RM) return;
+    locateRing();
+    fromX = ringX;
+    fromY = ringY;
+    passStart = clock;
+    passDuration = Math.max(84, Math.min(132, 620 * fs / Math.max(1, vis)));
+  }
   const cyan = '#39edff', relayInk = () => V() ? '#006d86' : cyan;
   // Draw without replacement. Exclude the last offer across bag boundaries.
   const powers = [1, 2, 3, 4, 5, 6, 'mystery', 'purity'];
@@ -953,6 +995,7 @@
     if (!game.open || !B.clientWidth) return;
     sampleRows();
     stopRows();
+    passStart = -Infinity;
     const oldWidth = F;
     const oldX = relayRow >= 0 ? position(l[relayRow], relayId) : -1;
     const d = l.map(r => r.half ? r.offset / r.half : r.dir < 0 ? 0 : -1);
@@ -978,10 +1021,10 @@
     dpr = Math.min(aG ? 1.5 : 2, window.devicePixelRatio || 1, Math.max(1, budget));
     const width = Math.max(1, Math.round(F * dpr));
     const height = Math.max(1, Math.round(canvasHeight * dpr));
-    if (cvs.width !== width) cvs.width = width;
-    if (cvs.height !== height) cvs.height = height;
-    sx = cvs.width / (c.width || F || 1);
-    sy = cvs.height / (canvasHeight || 1);
+    if (fxSurface.width !== width) fxSurface.width = width;
+    if (fxSurface.height !== height) fxSurface.height = height;
+    sx = fxSurface.width / (c.width || F || 1);
+    sy = fxSurface.height / (canvasHeight || 1);
     ctx.setTransform(sx, 0, 0, sy, 0, headroom * sy);
     fs = parseFloat(getComputedStyle(B).fontSize) || 40;
     const a = l[0].row,
@@ -1224,6 +1267,13 @@
   accuracy.innerHTML = '<strong></strong> ACCURACY';
   hud.append(accuracy);
   const percent = accuracy.firstElementChild;
+  // Fade a fixed highlight instead of animating text-shadow through layout.
+  const accuracyValue = document.createTextNode('');
+  const accuracyGlow = document.createElement('span');
+  accuracyGlow.setAttribute('aria-hidden', 'true');
+  percent.style.position = 'relative';
+  accuracyGlow.style.cssText = 'position:absolute;left:0;top:0;opacity:0;color:var(--a);text-shadow:0 0 10px var(--a);white-space:nowrap';
+  percent.append(accuracyValue, accuracyGlow);
   function replay(animation) {
     animation.currentTime = 0;
     if (animation.playState !== 'running') animation.play();
@@ -1235,21 +1285,18 @@
   function showAccuracy(earned = false) {
     const value = attempts ? (100 * hits) / attempts : 0;
     const text = attempts ? value.toFixed(1) + '%' : '—';
-    if (percent.textContent !== text) percent.textContent = text;
+    if (accuracyValue.data !== text) {
+      accuracyValue.data = text;
+      accuracyGlow.textContent = text;
+    }
     if (!earned || attempts < 10) return;
     if (value <= mastery) return;
     const milestone = accuracyMarks.find((mark) => value >= mark);
     if (!milestone || milestone <= mastery) return;
     mastery = milestone;
-    if (!RM)
-      percent.animate(
-        [
-          { textShadow: 'none' },
-          { textShadow: '0 0 10px var(--a)', color: 'var(--a)' },
-          { textShadow: 'none' },
-        ],
-        { duration: 950, easing: 'ease-out' },
-      );
+    if (!RM) accuracyGlow.animate([{opacity:0}, {opacity:1}, {opacity:0}], {
+      duration:950, easing:'ease-out'
+    });
   }
   showAccuracy();
   function showTaps(animate) {
@@ -1553,6 +1600,7 @@
         slot(l[relayRow], relayRow ? p.j : p.i) === relayId;
       if (transfer) {
         transferred = true;
+        launchRing();
         relayRow = 1 - relayRow;
         relayId = slot(l[relayRow], relayRow ? p.j : p.i);
         chain++;
@@ -2035,6 +2083,7 @@
   }
   // STAR RELAY. Only the live session owns a chain; there is no record.
   function resetRelay() {
+    passStart = -Infinity;
     relayRow = relayId = rescueX = -1;
     nextRescue = 0;
     charge = chain = 0;
@@ -2077,6 +2126,7 @@
     signalRelay(position(l[relayRow], relayId), 0);
   }
   function rescueRelay(x) {
+    passStart = -Infinity;
     // When a temporary target vanishes, prefer the nearest playable real star.
     // On a very narrow board keep the chain pending until one comes into view.
     let nearest = Infinity;
@@ -2154,7 +2204,8 @@
     G('STAR RELAY', relayInk(), 15);
   }
   function drawRelay() {
-    const row = l[relayRow], x = position(row, relayId), y = row.y + row.center;
+    locateRing();
+    const x = ringX, y = ringY;
     const radius = fs * 0.785;
     const frame = RM || celebration ? 0 : Math.floor(clock / 85) % 12;
     span(x - radius, x + radius);
