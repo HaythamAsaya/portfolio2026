@@ -294,9 +294,13 @@
       : 'Select the address above to copy it.';
     setTimeout(() => ($('copy-status').textContent = ''), 2500);
   };
+  let stopGameAnalytics;
   function openGame() {
     const game = $('game');
-    if (!game.open) game.showModal();
+    if (!game.open) {
+      game.showModal();
+      stopGameAnalytics?.();
+    }
     $('star-sync').focus();
     if (!document.querySelector('script[data-game]')) {
       const s = document.createElement('script');
@@ -403,19 +407,61 @@
     try {
       enabled = localStorage.getItem('asaya.analytics') !== 'no';
     } catch {}
-    const startAnalytics = () => {
-      if (window.clarity) {
-        window.clarity('start', { projectId: 'zsyfiayj0n' });
+    const game = $('game');
+    const projectId = 'zsyfiayj0n';
+    let running = false, waitingForClose = false, pendingStop = null;
+    // Keep the initial tag queue distinct from Clarity's own stopped state.
+    function enqueue() {
+      (enqueue.q = enqueue.q || []).push(arguments);
+    }
+    function startAnalytics() {
+      if (!analytics.checked || running) return;
+      if (game.open) {
+        waitingForClose = true;
         return;
       }
-      window.clarity = function () {
-        (window.clarity.q = window.clarity.q || []).push(arguments);
-      };
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = 'https://www.clarity.ms/tag/zsyfiayj0n';
-      document.head.append(script);
+      try {
+        if (!window.clarity) {
+          window.clarity = enqueue;
+          const script = document.createElement('script');
+          script.async = true;
+          script.src = 'https://www.clarity.ms/tag/' + projectId;
+          document.head.append(script);
+        } else if (window.clarity === enqueue && pendingStop) {
+          // A quick open/close before the tag loaded needs no restart.
+          const index = enqueue.q.indexOf(pendingStop);
+          if (index >= 0) enqueue.q.splice(index, 1);
+        } else {
+          window.clarity('start', { projectId });
+        }
+        pendingStop = null;
+        running = true;
+      } catch (_) {} // Optional analytics must never block the game.
+    }
+    function stopAnalytics() {
+      if (!running || typeof window.clarity !== 'function') return;
+      try {
+        window.clarity('stop');
+        if (window.clarity === enqueue) pendingStop = enqueue.q[enqueue.q.length - 1];
+        running = false;
+      } catch (_) {}
+    }
+    // Stop observers for the entire game rather than pausing the task queue.
+    stopGameAnalytics = () => {
+      if (!running) return;
+      waitingForClose = true;
+      stopAnalytics();
     };
+    game.addEventListener('close', () => {
+      if (game.open || !waitingForClose) return;
+      waitingForClose = false;
+      startAnalytics();
+    });
+    function disableAnalytics() {
+      waitingForClose = false;
+      try { window.clarity?.('consent', false); } catch (_) {}
+      stopAnalytics();
+    }
     analytics.checked = enabled;
     if (enabled) startAnalytics();
     analytics.addEventListener('change', () => {
@@ -423,9 +469,12 @@
         localStorage.setItem('asaya.analytics', analytics.checked ? 'yes' : 'no');
       } catch {}
       if (analytics.checked) startAnalytics();
-      else if (window.clarity) {
-        window.clarity('consent', false);
-        window.clarity('stop');
+      else disableAnalytics();
+    });
+    addEventListener('storage', (event) => {
+      if (event.key === 'asaya.analytics' && event.newValue === 'no') {
+        analytics.checked = false;
+        disableAnalytics();
       }
     });
   }
