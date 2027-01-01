@@ -850,6 +850,8 @@
   }
   // Reuse each native animation until the strip is resized.
   let ribbonSpeed = 0, lastRateAt = 0;
+  let previousSpeed = 0, previousTime = 0, distanceDue = 0;
+  let speedChanged = -Infinity, lastTapAt = -Infinity;
   function sampleRows() {
     if (!ribbonSpeed) return;
     for (const r of l) {
@@ -867,25 +869,50 @@
     }
   }
   function coast() {
-    const speed = reverseFlip ? -vis : vis;
-    if (ribbonSpeed === speed) return;
-    // Keep both timelines alive while easing. The original period remains
-    // the reference for scoring, because currentTime already includes rate.
+    const sign = reverseFlip ? -1 : 1;
+    const speed = sign * vis;
     if (ribbonSpeed * speed > 0) {
-      // Only batch tiny intermediate rate writes. At 0.4 CSS px/s the
-      // difference over 40 ms is 0.016 px. Always commit the final rate.
-      if (vis !== S && cp - lastRateAt < 40 && Math.abs(speed - ribbonSpeed) < 0.4) return;
+      // Accumulate the fractional distance omitted by holding a native rate.
+      // Never seek the animation or replay a stall as catch-up motion.
+      const dt = Math.min(0.05, Math.max(0, cp - previousTime) / 1000);
+      previousTime = cp;
+      distanceDue += (previousSpeed - Math.abs(ribbonSpeed)) * dt;
+      if (previousSpeed !== vis) speedChanged = cp;
+      previousSpeed = vis;
+      const diff = vis - Math.abs(ribbonSpeed);
+      const error = Math.abs(distanceDue);
+      const settled = vis === S && cp - speedChanged >= 480;
+      let next = vis;
+      if (settled) {
+        // Once the target is stable, finish at the exact requested rate.
+        if (!diff) return;
+      } else {
+        const rapid = Math.abs(diff) >= 2 || Math.abs(S - vis) >= 4;
+        if (rapid) {
+          // Keep the original response for power-ups and large transitions.
+          if (!diff || (vis !== S && cp - lastRateAt < 40 && Math.abs(diff) < 0.4)) return;
+        } else {
+          // Hold a small change through the impact while the error is subpixel.
+          if (error < 0.16 || cp - lastRateAt < 85) return;
+          if (error < 0.27 && cp - lastTapAt < 85) return;
+          if (distanceDue * diff < 0 && error < 0.28) return;
+        }
+        next += Math.max(-0.65, Math.min(0.65, distanceDue * 2.5));
+        if (Math.abs(next - Math.abs(ribbonSpeed)) < 0.08) return;
+      }
       lastRateAt = cp;
-      ribbonSpeed = speed;
+      ribbonSpeed = sign * next;
       for (const r of l) {
-        const rate = vis / r.baseSpeed;
+        const rate = next / r.baseSpeed;
         if (r.motion.updatePlaybackRate) r.motion.updatePlaybackRate(rate);
         else r.motion.playbackRate = rate;
       }
       return;
     }
     stopRows();
-    lastRateAt = cp;
+    distanceDue = 0;
+    previousSpeed = vis;
+    previousTime = speedChanged = lastRateAt = cp;
     ribbonSpeed = speed;
     for (const r of l) {
       r.forward = r.dir * speed > 0;
@@ -1571,6 +1598,7 @@
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   game.addEventListener('close', flushSave);
   function cl(x, y) {
+    lastTapAt = document.timeline.currentTime ?? cp;
     // Read the native timeline before changing HUD text or starting effects.
     if (!showing && !celebration) {
       sampleRows();
